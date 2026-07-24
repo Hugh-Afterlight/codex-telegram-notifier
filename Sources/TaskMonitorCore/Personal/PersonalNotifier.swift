@@ -1,0 +1,257 @@
+import CryptoKit
+import Foundation
+
+public struct PersonalNotificationAction: Equatable, Sendable {
+    public let attemptKey: String
+    public let projectName: String
+    public let message: String
+    public let observedAt: Date
+
+    public init(
+        attemptKey: String,
+        projectName: String,
+        message: String,
+        observedAt: Date
+    ) {
+        self.attemptKey = attemptKey
+        self.projectName = projectName
+        self.message = message
+        self.observedAt = observedAt
+    }
+}
+
+public struct PersonalNotifier: Sendable {
+    public static let maximumInputBytes = 256 * 1_024
+    public static let fallbackProjectName = "无本地项目"
+
+    private static let maximumIdentityBytes = 1_024
+    private static let maximumProjectCharacters = 80
+
+    public init() {}
+
+    public func makeAction(
+        from input: Data,
+        observedAt: Date = Date(),
+        timeZone: TimeZone = .current
+    ) -> PersonalNotificationAction? {
+        guard !input.isEmpty, input.count <= Self.maximumInputBytes else {
+            return nil
+        }
+
+        guard let hookInput = try? JSONDecoder().decode(StopHookInput.self, from: input),
+              hookInput.hookEventName == "Stop",
+              hookInput.stopHookActive == false,
+              Self.isValidIdentity(hookInput.sessionID),
+              Self.isValidIdentity(hookInput.turnID) else {
+            return nil
+        }
+
+        let projectName = Self.safeProjectName(from: hookInput.cwd)
+        let attemptKey = Self.attemptKey(
+            sessionID: hookInput.sessionID,
+            turnID: hookInput.turnID
+        )
+        let timestamp = Self.timestamp(observedAt, timeZone: timeZone)
+        let message = """
+        Codex 本轮已结束
+
+        项目：\(projectName)
+        时间：\(timestamp)
+        """
+
+        return PersonalNotificationAction(
+            attemptKey: attemptKey,
+            projectName: projectName,
+            message: message,
+            observedAt: observedAt
+        )
+    }
+
+    private static func isValidIdentity(_ value: String) -> Bool {
+        guard !value.isEmpty,
+              value.utf8.count <= maximumIdentityBytes,
+              value == value.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+        return !value.unicodeScalars.contains { disallowed.contains($0) }
+    }
+
+    private static func safeProjectName(from cwd: String?) -> String {
+        guard let cwd,
+              let component = cwd.split(separator: "/", omittingEmptySubsequences: true).last else {
+            return fallbackProjectName
+        }
+
+        let candidate = String(component)
+        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              trimmed.count <= maximumProjectCharacters,
+              !trimmed.unicodeScalars.contains(where: { disallowed.contains($0) }) else {
+            return fallbackProjectName
+        }
+
+        return trimmed
+    }
+
+    private static func attemptKey(sessionID: String, turnID: String) -> String {
+        var material = Data("codex-personal-round-v1".utf8)
+        appendLengthSeparated(sessionID, to: &material)
+        appendLengthSeparated(turnID, to: &material)
+
+        return SHA256.hash(data: material)
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+
+    private static func appendLengthSeparated(_ value: String, to data: inout Data) {
+        let bytes = Data(value.utf8)
+        var length = UInt64(bytes.count).bigEndian
+        withUnsafeBytes(of: &length) {
+            data.append(contentsOf: $0)
+        }
+        data.append(bytes)
+    }
+
+    private static func timestamp(_ date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter.string(from: date)
+    }
+}
+
+public struct PersonalCredentials: Equatable, Sendable {
+    public let botToken: String
+    public let chatTarget: String
+
+    public init(botToken: String, chatTarget: String) {
+        self.botToken = botToken
+        self.chatTarget = chatTarget
+    }
+
+    public var isValidForTelegram: Bool {
+        Self.isValidBotToken(botToken) && Self.isValidChatTarget(chatTarget)
+    }
+
+    static func isValidBotToken(_ value: String) -> Bool {
+        guard value == value.trimmingCharacters(in: .whitespacesAndNewlines),
+              value.utf8.count >= 8,
+              value.utf8.count <= 256 else {
+            return false
+        }
+
+        let parts = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              !parts[0].isEmpty,
+              !parts[1].isEmpty,
+              parts[0].utf8.allSatisfy({ (48...57).contains($0) }) else {
+            return false
+        }
+
+        return parts[1].utf8.allSatisfy {
+            (48...57).contains($0)
+                || (65...90).contains($0)
+                || (97...122).contains($0)
+                || $0 == 95
+                || $0 == 45
+        }
+    }
+
+    static func isValidChatTarget(_ value: String) -> Bool {
+        guard value == value.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty,
+              value.utf8.count <= 128 else {
+            return false
+        }
+
+        let disallowed = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+        return !value.unicodeScalars.contains {
+            disallowed.contains($0)
+        }
+    }
+}
+
+public protocol PersonalCredentialSource: Sendable {
+    func loadCredentials() -> PersonalCredentials?
+}
+
+public enum PersonalDeliveryResponse: Equatable, Sendable {
+    case accepted
+    case rejected
+    case timedOut
+    case resultUnknown
+}
+
+public protocol PersonalDeliveryClient: Sendable {
+    func send(
+        message: String,
+        credentials: PersonalCredentials
+    ) -> PersonalDeliveryResponse
+}
+
+public enum PersonalAttemptResult: Equatable, Sendable {
+    case claimedButNotConfigured
+    case accepted
+    case rejected
+    case resultUnknown
+    case duplicate
+}
+
+public struct PersonalNotificationRunner: Sendable {
+    private let ledger: PersonalAttemptLedger
+    private let credentialSource: any PersonalCredentialSource
+    private let deliveryClient: any PersonalDeliveryClient
+
+    public init(
+        ledger: PersonalAttemptLedger,
+        credentialSource: any PersonalCredentialSource,
+        deliveryClient: any PersonalDeliveryClient
+    ) {
+        self.ledger = ledger
+        self.credentialSource = credentialSource
+        self.deliveryClient = deliveryClient
+    }
+
+    public func run(_ action: PersonalNotificationAction) throws -> PersonalAttemptResult {
+        guard try ledger.claim(action) else {
+            return .duplicate
+        }
+
+        guard let credentials = credentialSource.loadCredentials() else {
+            return .claimedButNotConfigured
+        }
+
+        switch deliveryClient.send(message: action.message, credentials: credentials) {
+        case .accepted:
+            return .accepted
+        case .rejected:
+            return .rejected
+        case .timedOut, .resultUnknown:
+            return .resultUnknown
+        }
+    }
+}
+
+private struct StopHookInput: Decodable {
+    let sessionID: String
+    let turnID: String
+    let cwd: String?
+    let hookEventName: String
+    let stopHookActive: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case turnID = "turn_id"
+        case cwd
+        case hookEventName = "hook_event_name"
+        case stopHookActive = "stop_hook_active"
+    }
+}
