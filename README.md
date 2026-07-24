@@ -1,6 +1,202 @@
 # Codex Telegram Notifier
 
-A small, source-only completion reminder for one personal Mac. After a supported user-started Codex root turn reaches `Stop`, it tries once to send a short Telegram message:
+**语言 / Language:** [中文](#中文) · [English](#english)
+
+## 中文
+
+这是一个面向单台个人 Mac、仅提供源码的 Codex 完成提醒器。当用户发起的、受支持的 Codex 根轮次到达 `Stop` 后，它会尝试发送一次简短的 Telegram 通知：
+
+```text
+Codex 本轮已结束
+
+项目：{安全项目名或“无本地项目”}
+时间：{本地时间}
+```
+
+`Stop` 只表示受支持的 Codex 轮次已经结束，不代表用户的业务目标一定成功。
+
+### 功能范围
+
+本仓库保存已经可用的个人版源码、测试、设置方法和安全边界。它不是：
+
+- 已签名或公证的二进制发行版；
+- 面向其他用户或其他 Mac、经过支持承诺的安装器；
+- 菜单栏应用、任务面板、历史记录查看器或远程控制工具；
+- 与另一个会在根 `Stop` 后自动要求 Codex 继续的 Hook 兼容；
+- 对通知必达或绝对 exactly-once 的保证。
+
+目前只验证过以下环境：
+
+| 组件 | 实测值 |
+| --- | --- |
+| macOS | 26.5.2（`25F84`） |
+| 硬件 | Apple Silicon（`arm64`） |
+| Codex Desktop 兼容性基线 | 0.145.0-alpha.30 |
+| Swift | 6.3.3 |
+| 1Password CLI | 2.32.1 |
+
+Swift package 声明的最低部署目标是 macOS 13，但这不代表已经验证兼容 macOS 13。其他 macOS、Codex、Swift 或硬件版本均未验证。
+
+离线验证器不会运行 `codex --version`，也不依赖 `PATH` 中的 Codex CLI。
+
+### 工作原理
+
+1. 一个经过人工审查和信任的 Codex 根 `Stop` Hook 调用小型 shell wrapper。
+2. Wrapper 为 Helper 设置有界运行时间，并始终向 Codex 返回中性的 `{}`。
+3. Helper 只接受 `stop_hook_active = false` 且轮次身份有效的 `Stop`。根轮次来源依赖已安装 Hook 的调用环境；Helper 不会独立认证调用者。
+4. Helper 对经过长度分隔的 `session_id + turn_id` 计算哈希，并以原子方式领取一个匿名 marker。
+5. Helper 从 macOS Keychain 读取两个精确凭据，并向 Telegram `sendMessage` 发起一次有界请求。
+6. 配置缺失、输入畸形、重复事件、Telegram 拒绝、超时或本地故障都不会阻止 Codex 结束，也不会要求 Codex 继续。
+
+本工具不会读取 `transcript_path`、提示词、回答、工具内容、Codex 私有数据库、私有日志或界面像素。
+
+### 前置条件
+
+- 使用上表中的实测 macOS 和 Codex 环境。
+- 已安装 Swift 6 和 Xcode Command Line Tools。
+- 拥有自己的 Telegram Bot 和聊天目标。
+- 已安装 1Password CLI（`op`），并把两个值保存在隐藏字段中。
+- 不存在本工具的 support directory，也不存在 `~/.codex/hooks.json`。
+
+当前设置流程会拒绝与已有 Hook 文件或已有 notifier 安装合并，也不会覆盖它们。
+
+### 验证源码
+
+安装任何内容前，先运行离线验证：
+
+```sh
+./scripts/v0-personal/validate-offline.sh
+```
+
+它会以 Debug 和 Release 模式构建 Helper，运行 3 个 suite 中的 23 个测试，使用假 HOME 演练安装与回滚，使用 Keychain 和网络替身检查中性 Hook 行为，并扫描公共源码边界。它不会使用真实 Telegram 或真实凭据。
+
+### 在实测 Mac 上安装
+
+运行每一步前都应先审查命令。设置流程会修改本机 Application Support 文件、两个 Keychain 项；只有通过测试闸门后，才会创建一个用户级 Codex Hook。
+
+#### 1. 只读预检
+
+```sh
+./scripts/v0-personal/manage.sh plan
+```
+
+只有两个预检结果都是 `ready` 时才继续。目标已经存在就会停止，脚本不会合并或覆盖。
+
+#### 2. 安装自有运行时
+
+```sh
+./scripts/v0-personal/manage.sh install-runtime
+```
+
+这一步会构建 Release Helper，把 Helper 和 wrapper 安装到当前用户的 Application Support 目录，并记录私有的 owner、文件模式和 SHA-256 状态。
+
+#### 3. 从 1Password 导入凭据
+
+传入 1Password 引用，不要传入秘密本身：
+
+```sh
+./scripts/v0-personal/manage.sh configure \
+  'op://<vault>/<item>/<bot-token-field>' \
+  'op://<vault>/<item>/<chat-target-field>'
+```
+
+`manage.sh` 会执行 `op read`，并通过标准输入把每个值传给已安装的 Helper。两个值会存入两个精确的 macOS Keychain Generic Password 项，不会写入本仓库、环境文件、命令参数或本地诊断状态。
+
+#### 4. 发送一条固定测试消息
+
+```sh
+./scripts/v0-personal/manage.sh test
+```
+
+- 如果结果是 `test: accepted`，可以继续。
+- 如果结果是 `test: result_unknown`，先检查 Telegram。只有明确看到那条固定配置测试消息时，才可以记录独立的“用户可见”证据：
+
+  ```sh
+  ./scripts/v0-personal/manage.sh confirm-test-visible \
+    --after-result-unknown \
+    --confirm-exact-test-message-visible
+  ```
+
+- 如果结果是拒绝、缺少配置或本地故障，请停止并排查；不要改写结果含义，也不要自动重试。
+
+#### 5. 安装唯一的根 Stop Hook
+
+```sh
+./scripts/v0-personal/manage.sh install-hook
+```
+
+只有存在安全测试证据时，命令才会继续。它会创建一个超时为三秒的 `Stop` command Hook，并拒绝覆盖已有 Hook 文件。
+
+#### 6. 手工审查并信任 Hook
+
+在 Codex 中打开 `/hooks`，检查唯一的 `Stop` command 及其已安装 wrapper，然后手工信任。设置脚本不会修改 Codex 的私有信任数据。
+
+#### 7. 检查安全状态
+
+```sh
+./scripts/v0-personal/manage.sh check
+```
+
+预期类别是：
+
+```text
+runtime: installed
+credentials: configured
+hook: installed
+```
+
+这些类别只确认自有本地文件和凭据格式，不确认 Codex 信任状态，也不能证明 Telegram 已经送达。
+
+### 卸载
+
+默认卸载只删除自有 Hook、Helper 和 wrapper：
+
+```sh
+./scripts/v0-personal/manage.sh uninstall
+```
+
+它会保留两个 Keychain 项和匿名 attempt markers。
+
+显式 purge 还会删除这两个精确 Keychain 项和自有个人状态：
+
+```sh
+./scripts/v0-personal/manage.sh uninstall --purge --confirm-purge
+```
+
+两条路径都会在删除前检查 owner、文件类型、模式和已记录哈希。只要某个目标被修改或所有权证据缺失，卸载就会在删除前停止。Hook 文件删除后，Codex 中可能仍保留一个已经失效的信任记录。
+
+### 隐私和投递限制
+
+- Telegram 只会收到固定状态、作为项目显示名的有界路径最后一段或兜底名称，以及本地时间。
+- “安全项目名”只表示结构受限，不代表语义脱敏；一个格式有效但敏感的目录名仍可能被发送。
+- 磁盘上的 attempt marker 只包含 schema 版本和领取时间；文件名包含 SHA-256 摘要，不包含原始 Codex 身份。
+- 运行时投递结果不会持久化；`check` 无法报告此前自动请求是已接受、已拒绝还是结果未知。
+- 正常运行时，Bot Token 和聊天目标保存在 macOS Keychain 中。
+- 每个有效轮次最多启动一次本地尝试。Telegram 不提供客户端幂等键，因此请求开始后的超时或断线可能无法判断结果。
+- 结果未知时不会自动重试。
+- 匿名 claim 会在凭据和网络检查前写入；失败后该轮次不会重试，attempt markers 也不会自动清理。
+- Wrapper 和 Helper 在 Hook 路径上保持静默，并始终向 Codex 返回中性结果。
+
+### 文档
+
+- [架构](documentation/architecture.md)
+- [关键流程](documentation/flows.md)
+- [权限](documentation/permissions.md)
+- [配置与秘密](documentation/variables.md)
+- [测试覆盖](documentation/tests.md)
+- [Hook 自动化](documentation/automation.md)
+- [产品简述](BRIEF.md)
+- [个人版 PRD](iterations/v0-personal/PRD.md)
+
+### 许可证
+
+本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。
+
+---
+
+## English
+
+This is a small, source-only Codex completion reminder for one personal Mac. After a supported user-started Codex root turn reaches `Stop`, it tries once to send a short Telegram message:
 
 ```text
 Codex 本轮已结束
@@ -11,7 +207,7 @@ Codex 本轮已结束
 
 `Stop` means that the supported Codex turn ended. It does not prove that the user's business goal succeeded.
 
-## Scope
+### Scope
 
 This repository archives the source, tests, setup method, and safety boundaries of the working personal version. It is not:
 
@@ -35,9 +231,9 @@ The Swift package declares macOS 13 as its deployment target, but that declarati
 
 The offline validator does not invoke `codex --version` or depend on a Codex CLI found on `PATH`.
 
-## How It Works
+### How It Works
 
-1. A manually reviewed Codex root `Stop` Hook invokes a small shell wrapper.
+1. A manually reviewed and trusted Codex root `Stop` Hook invokes a small shell wrapper.
 2. The wrapper gives the Helper a bounded execution window and always returns neutral `{}` output to Codex.
 3. The Helper accepts only `Stop` with `stop_hook_active = false` and valid round identities. Root provenance comes from the installed Hook context; the Helper does not independently authenticate the caller.
 4. It hashes the length-separated `session_id + turn_id` and atomically claims one anonymous marker.
@@ -46,7 +242,7 @@ The offline validator does not invoke `codex --version` or depend on a Codex CLI
 
 The product does not read `transcript_path`, prompts, answers, tool content, Codex private databases, private logs, or UI pixels.
 
-## Prerequisites
+### Prerequisites
 
 - The tested macOS and Codex environment above.
 - Swift 6 and Xcode Command Line Tools.
@@ -56,7 +252,7 @@ The product does not read `transcript_path`, prompts, answers, tool content, Cod
 
 The current setup intentionally refuses to merge with an existing Hook file or an existing notifier installation.
 
-## Validate the Source
+### Validate the Source
 
 Run the offline validation before installing anything:
 
@@ -66,11 +262,11 @@ Run the offline validation before installing anything:
 
 It builds the Helper in debug and release modes, runs 23 tests in 3 suites, exercises fake-HOME installation and rollback paths, uses Keychain and network doubles, checks neutral Hook behavior, and scans the public source boundary. It does not use real Telegram or real credentials.
 
-## Install on the Tested Mac
+### Install on the Tested Mac
 
-Review each step before running it. The setup changes local application-support files, two Keychain items, and—only after the test gate—a single user-level Codex Hook.
+Review each step before running it. The setup changes local Application Support files, two Keychain items, and—only after the test gate—a single user-level Codex Hook.
 
-### 1. Read-only preflight
+#### 1. Read-only preflight
 
 ```sh
 ./scripts/v0-personal/manage.sh plan
@@ -78,7 +274,7 @@ Review each step before running it. The setup changes local application-support 
 
 Continue only when both preflight results are `ready`. An existing target is a stop condition; the script does not merge or overwrite it.
 
-### 2. Install the owned runtime
+#### 2. Install the owned runtime
 
 ```sh
 ./scripts/v0-personal/manage.sh install-runtime
@@ -86,7 +282,7 @@ Continue only when both preflight results are `ready`. An existing target is a s
 
 This builds the release Helper, installs the Helper and wrapper under the current user's Application Support directory, and records private owner, mode, and SHA-256 state.
 
-### 3. Import credentials from 1Password
+#### 3. Import credentials from 1Password
 
 Pass 1Password references, not secret values:
 
@@ -98,7 +294,7 @@ Pass 1Password references, not secret values:
 
 `manage.sh` runs `op read` and pipes each value through standard input to the installed Helper. The values are stored in two exact macOS Keychain Generic Password items. They are not written to this repository, an environment file, a command argument, or local diagnostic state.
 
-### 4. Send one fixed test message
+#### 4. Send one fixed test message
 
 ```sh
 ./scripts/v0-personal/manage.sh test
@@ -115,7 +311,7 @@ Pass 1Password references, not secret values:
 
 - For rejection, missing configuration, or local failure, stop and diagnose. Do not reinterpret the result or retry automatically.
 
-### 5. Install the single root Stop Hook
+#### 5. Install the single root Stop Hook
 
 ```sh
 ./scripts/v0-personal/manage.sh install-hook
@@ -123,11 +319,11 @@ Pass 1Password references, not secret values:
 
 The command runs only after safe test evidence exists. It creates one `Stop` command Hook with a three-second Hook timeout and refuses to overwrite an existing Hook file.
 
-### 6. Review and trust the Hook manually
+#### 6. Review and trust the Hook manually
 
 Open Codex `/hooks`, inspect the single `Stop` command and its installed wrapper, then trust it manually. The setup script does not modify Codex private trust data.
 
-### 7. Check safe status
+#### 7. Check safe status
 
 ```sh
 ./scripts/v0-personal/manage.sh check
@@ -143,7 +339,7 @@ hook: installed
 
 These categories confirm owned local files and credential shape. They do not confirm Codex trust state or prove Telegram delivery.
 
-## Uninstall
+### Uninstall
 
 Default uninstall removes only the owned Hook, Helper, and wrapper:
 
@@ -161,7 +357,7 @@ Explicit purge also deletes those two exact Keychain items and the owned persona
 
 Both paths verify ownership, file type, mode, and recorded hashes before removal. If an installed target has changed or ownership evidence is missing, uninstall stops before deleting anything. An inert Codex trust record may remain after the Hook file is removed.
 
-## Privacy and Delivery Limits
+### Privacy and Delivery Limits
 
 - Telegram receives only the fixed status, a bounded final path component used as the project display name or the fallback, and local time.
 - “Safe project name” means structurally bounded, not semantically redacted. A valid but sensitive directory name could still be sent.
@@ -173,7 +369,7 @@ Both paths verify ownership, file type, mode, and recorded hashes before removal
 - The anonymous claim is written before credential and network checks. A failed attempt is not retried for that round, and attempt markers have no automatic retention cleanup.
 - The wrapper and Helper remain silent on Hook paths and always return neutral output to Codex.
 
-## Documentation
+### Documentation
 
 - [Architecture](documentation/architecture.md)
 - [Load-bearing flows](documentation/flows.md)
@@ -184,6 +380,6 @@ Both paths verify ownership, file type, mode, and recorded hashes before removal
 - [Product brief](BRIEF.md)
 - [Personal iteration PRD](iterations/v0-personal/PRD.md)
 
-## License
+### License
 
 MIT. See [LICENSE](LICENSE).
