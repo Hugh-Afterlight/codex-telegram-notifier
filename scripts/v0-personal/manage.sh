@@ -15,14 +15,38 @@ install_state_root=$state_root/install-state
 owner_file=$install_state_root/owner
 helper_hash_file=$install_state_root/helper.sha256
 wrapper_hash_file=$install_state_root/wrapper.sha256
-hook_hash_file=$install_state_root/hook.sha256
+codex_hook_hash_file=$install_state_root/hook.sha256
 test_accepted_file=$install_state_root/test-accepted
 test_user_confirmed_visible_file=$install_state_root/test-user-confirmed-visible
 test_user_confirmed_visible_value='visible-after-result-unknown-v1'
+claude_hook_marker_file=$install_state_root/claude-hook-installed
 helper=$bin_root/codex-personal-notifier-helper
 wrapper=$bin_root/run-personal-notifier.sh
 source_wrapper=$script_dir/run-personal-notifier.sh
-hook_file=${HOME:-}/.codex/hooks.json
+codex_hook_file=${HOME:-}/.codex/hooks.json
+claude_hook_file=${HOME:-}/.claude/settings.json
+claude_settings_backup_root=$install_state_root/claude-settings-backups
+
+# Both hosts run the same wrapper. Codex owns ~/.codex/hooks.json outright;
+# Claude Code shares ~/.claude/settings.json with unrelated settings, so its
+# entry is merged in and identified later by this exact command string.
+hook_command='/bin/sh "$HOME/Library/Application Support/Codex Telegram Notifier/bin/run-personal-notifier.sh"'
+hook_timeout=3
+
+# Removes every entry that runs this notifier, then drops the containers the
+# notifier would have created. Applied to both the merged and the original
+# file, the two results must match: the merge added our entry and nothing else.
+claude_hook_removal_filter='
+def prune:
+    if (.hooks.Stop? // null) == [] then del(.hooks.Stop) else . end
+    | if (.hooks? // null) == {} then del(.hooks) else . end;
+.hooks.Stop = [
+    (.hooks.Stop // [])[]
+    | .hooks = [(.hooks // [])[] | select(.command != $command)]
+    | select((.hooks | length) > 0)
+]
+| prune
+'
 
 die() {
     printf '%s\n' "$1" >&2
@@ -169,21 +193,37 @@ safe_helper_status() {
 
 plan() {
     runtime_status=ready
-    hook_status=ready
+    codex_hook_status=ready
+    claude_hook_status=ready
 
     if path_exists "$support_root"; then
         runtime_status=blocked-existing-target
     fi
-    if path_exists "$hook_file"; then
-        hook_status=blocked-existing-target
+    if path_exists "$codex_hook_file"; then
+        codex_hook_status=blocked-existing-target
+    fi
+    if ! [ -x /usr/bin/jq ]; then
+        claude_hook_status=blocked-no-jq
+    elif path_exists "$claude_hook_file"; then
+        if ! [ -f "$claude_hook_file" ] || [ -L "$claude_hook_file" ]; then
+            claude_hook_status=blocked-unsafe-target
+        elif ! /usr/bin/jq -e 'type == "object"' "$claude_hook_file" > /dev/null 2>&1; then
+            claude_hook_status=blocked-unreadable-target
+        else
+            claude_hook_status=ready-by-merge
+        fi
+    else
+        claude_hook_status=ready-by-creation
     fi
 
     printf '%s\n' \
-        "Personal Codex to Telegram notifier plan" \
+        "Personal Codex and Claude Code to Telegram notifier plan" \
         "runtime: ~/Library/Application Support/Codex Telegram Notifier" \
-        "hook: ~/.codex/hooks.json" \
+        "hook-codex: ~/.codex/hooks.json (exclusive file)" \
+        "hook-claude: ~/.claude/settings.json (merged entry)" \
         "runtime-preflight: $runtime_status" \
-        "hook-preflight: $hook_status" \
+        "hook-codex-preflight: $codex_hook_status" \
+        "hook-claude-preflight: $claude_hook_status" \
         "excluded: config.toml, plugins, marketplaces, caches, background services"
 }
 
@@ -210,7 +250,7 @@ build_release_helper() {
 install_runtime() {
     path_exists "$support_root" \
         && die "The product support directory already exists; refusing to merge or overwrite."
-    path_exists "$hook_file" \
+    path_exists "$codex_hook_file" \
         && die "~/.codex/hooks.json already exists; refusing to merge or overwrite."
     [ -f "$source_wrapper" ] && [ ! -L "$source_wrapper" ] \
         || die "The source wrapper is missing or unsafe."
@@ -390,7 +430,7 @@ confirm_test_visible() {
         || die "Usage: manage.sh confirm-test-visible --after-result-unknown --confirm-exact-test-message-visible"
     require_runtime
 
-    path_exists "$hook_file" \
+    path_exists "$codex_hook_file" \
         && die "~/.codex/hooks.json already exists; confirmation was not recorded."
 
     if path_exists "$test_accepted_file"; then
@@ -418,8 +458,7 @@ confirm_test_visible() {
     printf '%s\n' "test-evidence: user-confirmed-visible-after-result-unknown"
 }
 
-install_hook() {
-    require_runtime
+require_test_evidence() {
     test_evidence_present=false
 
     if path_exists "$test_accepted_file"; then
@@ -441,7 +480,12 @@ install_hook() {
 
     [ "$test_evidence_present" = true ] \
         || die "Safe Telegram test evidence is required before Hook installation."
-    path_exists "$hook_file" \
+}
+
+install_codex_hook() {
+    require_runtime
+    require_test_evidence
+    path_exists "$codex_hook_file" \
         && die "~/.codex/hooks.json already exists; refusing to merge or overwrite."
 
     codex_root=${HOME}/.codex
@@ -460,17 +504,17 @@ install_hook() {
         if [ "$hook_state_committed" != true ] \
             && [ "$hook_installed" = true ] \
             && [ -n "$hook_hash" ] \
-            && [ -f "$hook_file" ] \
-            && [ ! -L "$hook_file" ] \
-            && [ "$(sha256_file "$hook_file" || :)" = "$hook_hash" ]; then
-            /bin/rm -f "$hook_file"
+            && [ -f "$codex_hook_file" ] \
+            && [ ! -L "$codex_hook_file" ] \
+            && [ "$(sha256_file "$codex_hook_file" || :)" = "$hook_hash" ]; then
+            /bin/rm -f "$codex_hook_file"
         fi
 
         if [ "$hook_state_committed" != true ] \
             && [ -n "$hook_hash" ] \
-            && is_owned_file_with_mode "$hook_hash_file" 600 \
-            && [ "$(/bin/cat "$hook_hash_file")" = "$hook_hash" ]; then
-            /bin/rm -f "$hook_hash_file"
+            && is_owned_file_with_mode "$codex_hook_hash_file" 600 \
+            && [ "$(/bin/cat "$codex_hook_hash_file")" = "$hook_hash" ]; then
+            /bin/rm -f "$codex_hook_hash_file"
         fi
     }
     path_exists "$hook_temporary" \
@@ -503,23 +547,251 @@ install_hook() {
     hook_hash=$(sha256_file "$hook_temporary") \
         || die "Could not hash the prepared Hook."
 
-    /bin/ln "$hook_temporary" "$hook_file" \
+    /bin/ln "$hook_temporary" "$codex_hook_file" \
         || die "~/.codex/hooks.json appeared during installation; nothing was overwritten."
     hook_installed=true
     /bin/rm -f "$hook_temporary"
 
-    [ "$(sha256_file "$hook_file" || :)" = "$hook_hash" ] \
+    [ "$(sha256_file "$codex_hook_file" || :)" = "$hook_hash" ] \
         || die "The installed Hook changed before ownership state was written."
-    write_private_file "$hook_hash_file" "$hook_hash"
+    write_private_file "$codex_hook_hash_file" "$hook_hash"
     hook_state_committed=true
     trap - 0 1 2 15
     printf '%s\n' \
-        "hook: installed" \
+        "hook-codex: installed" \
         "next: review and trust this single Stop Hook in Codex /hooks"
+}
+
+require_jq() {
+    [ -x /usr/bin/jq ] \
+        || die "/usr/bin/jq is required to edit ~/.claude/settings.json safely."
+}
+
+require_safe_claude_settings() {
+    claude_root=${HOME}/.claude
+    [ -d "$claude_root" ] && [ ! -L "$claude_root" ] \
+        || die "~/.claude must already exist as a real directory."
+
+    if ! path_exists "$claude_hook_file"; then
+        (umask 077 && printf '%s\n' '{}' > "$claude_hook_file") \
+            || die "Could not create ~/.claude/settings.json."
+        /bin/chmod 600 "$claude_hook_file"
+    fi
+
+    [ -f "$claude_hook_file" ] && [ ! -L "$claude_hook_file" ] \
+        || die "~/.claude/settings.json is not a regular file."
+    [ "$(/usr/bin/stat -f '%u' "$claude_hook_file")" = "$(/usr/bin/id -u)" ] \
+        || die "~/.claude/settings.json is not owned by the current user."
+    /usr/bin/jq -e 'type == "object"' "$claude_hook_file" > /dev/null 2>&1 \
+        || die "~/.claude/settings.json is not a JSON object; refusing to edit it."
+}
+
+claude_hook_occurrences() {
+    /usr/bin/jq \
+        --arg command "$hook_command" \
+        '[(.hooks.Stop // [])[] | (.hooks // [])[] | select(.command == $command)] | length' \
+        "$claude_hook_file" 2> /dev/null
+}
+
+backup_claude_settings() {
+    # The Hook can outlive the runtime, so fall back to a backup beside the
+    # settings file rather than recreating an uninstalled support tree.
+    if is_owned_directory_with_mode "$install_state_root" 700; then
+        backup_root=$claude_settings_backup_root
+        /bin/mkdir -p "$backup_root" \
+            || die "Could not prepare the settings backup directory."
+        /bin/chmod 700 "$backup_root"
+    else
+        backup_root=${HOME}/.claude
+    fi
+
+    backup_path=$(
+        /usr/bin/mktemp \
+            "$backup_root/settings.json.notifier-backup.$(/bin/date -u '+%Y%m%dT%H%M%SZ').XXXXXX"
+    ) || die "Could not create a settings backup file."
+    /bin/cp "$claude_hook_file" "$backup_path" \
+        || die "Could not back up ~/.claude/settings.json."
+    /bin/chmod 600 "$backup_path" \
+        || die "Could not protect the settings backup."
+    printf '%s\n' "$backup_path"
+}
+
+# Proves the only difference between the two files is this notifier's entry:
+# after removing that entry from each, the documents must be identical.
+require_claude_settings_only_differ_by_hook() {
+    candidate=$1
+    verify_root=$(
+        /usr/bin/mktemp -d "${TMPDIR:-/tmp}/codex-telegram-notifier-verify.XXXXXX"
+    ) || die "Could not create a verification directory."
+    verify_before=$verify_root/before.json
+    verify_after=$verify_root/after.json
+
+    verify_status=0
+    /usr/bin/jq -S --arg command "$hook_command" \
+        "$claude_hook_removal_filter" "$claude_hook_file" > "$verify_before" \
+        || verify_status=1
+    if [ "$verify_status" -eq 0 ]; then
+        /usr/bin/jq -S --arg command "$hook_command" \
+            "$claude_hook_removal_filter" "$candidate" > "$verify_after" \
+            || verify_status=1
+    fi
+    if [ "$verify_status" -eq 0 ]; then
+        /usr/bin/diff -q "$verify_before" "$verify_after" > /dev/null 2>&1 \
+            || verify_status=2
+    fi
+    /bin/rm -rf "$verify_root"
+
+    case $verify_status in
+        0)
+            return 0
+            ;;
+        2)
+            die "The prepared settings file changes settings outside this Hook; nothing was applied."
+            ;;
+        *)
+            die "The settings files could not be compared; nothing was applied."
+            ;;
+    esac
+}
+
+install_claude_hook() {
+    require_runtime
+    require_test_evidence
+    require_jq
+    require_safe_claude_settings
+
+    occurrences=$(claude_hook_occurrences) \
+        || die "Could not inspect ~/.claude/settings.json."
+    case $occurrences in
+        0)
+            ;;
+        1)
+            printf '%s\n' "hook-claude: already installed"
+            return 0
+            ;;
+        *)
+            die "~/.claude/settings.json lists this Hook more than once; not editing it."
+            ;;
+    esac
+
+    settings_mode=$(/usr/bin/stat -f '%Lp' "$claude_hook_file") \
+        || die "Could not read the settings file mode."
+    settings_temporary=$claude_root/.codex-telegram-notifier-settings.$$
+    path_exists "$settings_temporary" \
+        && die "A temporary settings path already exists."
+
+    cleanup_claude_hook_install() {
+        if [ -f "$settings_temporary" ] && [ ! -L "$settings_temporary" ]; then
+            /bin/rm -f "$settings_temporary"
+        fi
+    }
+    trap cleanup_claude_hook_install 0 1 2 15
+
+    backup_path=$(backup_claude_settings)
+
+    (
+        umask 077
+        /usr/bin/jq \
+            --arg command "$hook_command" \
+            --argjson timeout "$hook_timeout" \
+            '.hooks = ((.hooks // {})
+                | .Stop = ((.Stop // [])
+                    + [{hooks: [{type: "command", command: $command, timeout: $timeout}]}]))' \
+            "$claude_hook_file" > "$settings_temporary"
+    ) || die "Could not prepare the merged settings file."
+
+    /usr/bin/jq -e 'type == "object"' "$settings_temporary" > /dev/null 2>&1 \
+        || die "The prepared settings file is not a valid JSON object."
+    merged_occurrences=$(
+        /usr/bin/jq \
+            --arg command "$hook_command" \
+            '[(.hooks.Stop // [])[] | (.hooks // [])[] | select(.command == $command)] | length' \
+            "$settings_temporary" 2> /dev/null
+    ) || die "Could not inspect the prepared settings file."
+    [ "$merged_occurrences" = "1" ] \
+        || die "The prepared settings file does not list this Hook exactly once."
+    require_claude_settings_only_differ_by_hook "$settings_temporary"
+
+    /bin/chmod "$settings_mode" "$settings_temporary" \
+        || die "Could not restore the settings file mode."
+    /bin/mv -f "$settings_temporary" "$claude_hook_file" \
+        || die "Could not apply the merged settings file."
+    trap - 0 1 2 15
+
+    write_private_file "$claude_hook_marker_file" "$hook_command"
+    printf '%s\n' \
+        "hook-claude: installed" \
+        "backup: $backup_path" \
+        "next: restart Claude Code so the new Stop Hook is loaded"
+}
+
+uninstall_claude_hook() {
+    require_jq
+
+    if ! path_exists "$claude_hook_file"; then
+        printf '%s\n' "hook-claude: already absent"
+        return 0
+    fi
+    [ -f "$claude_hook_file" ] && [ ! -L "$claude_hook_file" ] \
+        || die "~/.claude/settings.json is not a regular file."
+    /usr/bin/jq -e 'type == "object"' "$claude_hook_file" > /dev/null 2>&1 \
+        || die "~/.claude/settings.json is not a JSON object; refusing to edit it."
+
+    occurrences=$(claude_hook_occurrences) \
+        || die "Could not inspect ~/.claude/settings.json."
+    if [ "$occurrences" = "0" ]; then
+        if path_exists "$claude_hook_marker_file"; then
+            /bin/rm -f "$claude_hook_marker_file"
+        fi
+        printf '%s\n' "hook-claude: already absent"
+        return 0
+    fi
+
+    claude_root=${HOME}/.claude
+    settings_mode=$(/usr/bin/stat -f '%Lp' "$claude_hook_file") \
+        || die "Could not read the settings file mode."
+    settings_temporary=$claude_root/.codex-telegram-notifier-settings.$$
+    path_exists "$settings_temporary" \
+        && die "A temporary settings path already exists."
+
+    cleanup_claude_hook_uninstall() {
+        if [ -f "$settings_temporary" ] && [ ! -L "$settings_temporary" ]; then
+            /bin/rm -f "$settings_temporary"
+        fi
+    }
+    trap cleanup_claude_hook_uninstall 0 1 2 15
+
+    backup_path=$(backup_claude_settings)
+
+    (
+        umask 077
+        /usr/bin/jq --arg command "$hook_command" \
+            "$claude_hook_removal_filter" "$claude_hook_file" > "$settings_temporary"
+    ) || die "Could not prepare the reduced settings file."
+
+    /usr/bin/jq -e 'type == "object"' "$settings_temporary" > /dev/null 2>&1 \
+        || die "The prepared settings file is not a valid JSON object."
+    require_claude_settings_only_differ_by_hook "$settings_temporary"
+
+    /bin/chmod "$settings_mode" "$settings_temporary" \
+        || die "Could not restore the settings file mode."
+    /bin/mv -f "$settings_temporary" "$claude_hook_file" \
+        || die "Could not apply the reduced settings file."
+    trap - 0 1 2 15
+
+    if path_exists "$claude_hook_marker_file"; then
+        /bin/rm -f "$claude_hook_marker_file"
+    fi
+    printf '%s\n' \
+        "hook-claude: removed" \
+        "backup: $backup_path" \
+        "next: restart Claude Code so the Stop Hook is unloaded"
 }
 
 check_status() {
     overall=0
+    codex_hook_present=false
+    claude_hook_present=false
 
     if ! path_exists "$support_root"; then
         printf '%s\n' "runtime: missing" "credentials: unchecked"
@@ -547,17 +819,51 @@ check_status() {
         overall=1
     fi
 
-    if ! path_exists "$hook_file"; then
-        printf '%s\n' "hook: missing"
-        overall=1
-    elif [ -f "$hook_hash_file" ] \
-        && file_matches_state "$hook_file" "$hook_hash_file" 600; then
-        printf '%s\n' "hook: installed"
-    elif [ -f "$hook_hash_file" ]; then
-        printf '%s\n' "hook: modified"
+    if ! path_exists "$codex_hook_file"; then
+        printf '%s\n' "hook-codex: missing"
+    elif [ -f "$codex_hook_hash_file" ] \
+        && file_matches_state "$codex_hook_file" "$codex_hook_hash_file" 600; then
+        printf '%s\n' "hook-codex: installed"
+        codex_hook_present=true
+    elif [ -f "$codex_hook_hash_file" ]; then
+        printf '%s\n' "hook-codex: modified"
         overall=1
     else
-        printf '%s\n' "hook: unowned"
+        printf '%s\n' "hook-codex: unowned"
+        overall=1
+    fi
+
+    if ! [ -x /usr/bin/jq ]; then
+        printf '%s\n' "hook-claude: unchecked-no-jq"
+        overall=1
+    elif ! path_exists "$claude_hook_file"; then
+        printf '%s\n' "hook-claude: missing"
+    elif [ ! -f "$claude_hook_file" ] || [ -L "$claude_hook_file" ]; then
+        printf '%s\n' "hook-claude: unsafe-target"
+        overall=1
+    else
+        claude_occurrences=$(claude_hook_occurrences || :)
+        case $claude_occurrences in
+            0)
+                printf '%s\n' "hook-claude: missing"
+                ;;
+            1)
+                printf '%s\n' "hook-claude: installed"
+                claude_hook_present=true
+                ;;
+            [0-9]*)
+                printf '%s\n' "hook-claude: duplicated"
+                overall=1
+                ;;
+            *)
+                printf '%s\n' "hook-claude: unreadable"
+                overall=1
+                ;;
+        esac
+    fi
+
+    # At least one host must be wired up for the installation to be useful.
+    if [ "$codex_hook_present" != true ] && [ "$claude_hook_present" != true ]; then
         overall=1
     fi
 
@@ -601,7 +907,23 @@ uninstall() {
         die "Usage: manage.sh uninstall [--purge --confirm-purge]"
     fi
 
-    if ! path_exists "$support_root" && ! path_exists "$hook_file"; then
+    claude_hook_installed=false
+    if [ -x /usr/bin/jq ] && [ -f "$claude_hook_file" ] && [ ! -L "$claude_hook_file" ]; then
+        claude_occurrences=$(claude_hook_occurrences || :)
+        case $claude_occurrences in
+            ''|0)
+                ;;
+            *)
+                claude_hook_installed=true
+                ;;
+        esac
+    fi
+
+    if ! path_exists "$support_root" && ! path_exists "$codex_hook_file"; then
+        if [ "$claude_hook_installed" = true ]; then
+            uninstall_claude_hook
+            return 0
+        fi
         printf '%s\n' "uninstall: already absent"
         return 0
     fi
@@ -609,8 +931,8 @@ uninstall() {
     require_owned_state
     preflight_uninstall_file "$helper" "$helper_hash_file" 700 "The Helper"
     preflight_uninstall_file "$wrapper" "$wrapper_hash_file" 700 "The wrapper"
-    if path_exists "$hook_file" || [ -f "$hook_hash_file" ]; then
-        preflight_uninstall_file "$hook_file" "$hook_hash_file" 600 "The Hook"
+    if path_exists "$codex_hook_file" || [ -f "$codex_hook_hash_file" ]; then
+        preflight_uninstall_file "$codex_hook_file" "$codex_hook_hash_file" 600 "The Hook"
     fi
 
     if [ "$purge" = true ]; then
@@ -621,8 +943,14 @@ uninstall() {
             || die "Credential deletion failed; uninstall stopped before removing files."
     fi
 
-    if path_exists "$hook_file"; then
-        /bin/rm -f "$hook_file"
+    # Only reached once every owned path passed its preflight, so a failed
+    # uninstall never leaves the shared settings file half-edited.
+    if [ "$claude_hook_installed" = true ]; then
+        uninstall_claude_hook
+    fi
+
+    if path_exists "$codex_hook_file"; then
+        /bin/rm -f "$codex_hook_file"
     fi
     if path_exists "$helper"; then
         /bin/rm -f "$helper"
@@ -676,8 +1004,32 @@ case $command_name in
         confirm_test_visible "$@"
         ;;
     install-hook)
-        [ "$#" -eq 0 ] || die "Usage: manage.sh install-hook"
-        install_hook
+        [ "$#" -eq 1 ] || die "Usage: manage.sh install-hook codex|claude"
+        case $1 in
+            codex)
+                install_codex_hook
+                ;;
+            claude)
+                install_claude_hook
+                ;;
+            *)
+                die "Usage: manage.sh install-hook codex|claude"
+                ;;
+        esac
+        ;;
+    uninstall-hook)
+        [ "$#" -eq 1 ] || die "Usage: manage.sh uninstall-hook claude"
+        case $1 in
+            claude)
+                uninstall_claude_hook
+                ;;
+            codex)
+                die "Remove the Codex Hook with manage.sh uninstall; it owns ~/.codex/hooks.json."
+                ;;
+            *)
+                die "Usage: manage.sh uninstall-hook claude"
+                ;;
+        esac
         ;;
     check)
         [ "$#" -eq 0 ] || die "Usage: manage.sh check"
@@ -687,6 +1039,6 @@ case $command_name in
         uninstall "$@"
         ;;
     *)
-        die "Usage: manage.sh plan|install-runtime|configure|test|confirm-test-visible|install-hook|check|uninstall"
+        die "Usage: manage.sh plan|install-runtime|configure|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
         ;;
 esac

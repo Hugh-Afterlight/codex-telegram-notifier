@@ -4,9 +4,10 @@
 
 | Automation | Trigger | Owner | Automatic? | Side effect |
 | --- | --- | --- | --- | --- |
-| Root Stop notifier | A manually trusted Codex root `Stop` event | Current local user | Automatic after explicit installation and trust | One anonymous local claim and at most one Telegram request |
+| Root Stop notifier (Codex) | A manually trusted Codex root `Stop` event | Current local user | Automatic after explicit installation and trust | One anonymous local claim and at most one Telegram request |
+| Root Stop notifier (Claude Code) | A Claude Code root `Stop` event | Current local user | Automatic after explicit installation and a restart | One anonymous local claim and at most one Telegram request |
 
-There is no embedded LLM, agent prompt, tool-calling model, webhook receiver, scheduler, or remote-control channel. This document exists because the Codex Hook is an external automation trigger.
+There is no embedded LLM, agent prompt, tool-calling model, webhook receiver, scheduler, or remote-control channel. This document exists because each host Hook is an external automation trigger.
 
 ## Approval Boundary
 
@@ -17,10 +18,10 @@ Automation is disabled until the user:
 3. imports two credentials;
 4. runs one fixed test;
 5. establishes safe test evidence;
-6. installs the single Hook file;
-7. reviews and trusts the exact Hook manually in Codex.
+6. installs the Hook for the chosen host or hosts;
+7. reviews and trusts the exact Hook manually in Codex, and restarts Claude Code so it loads its Hook.
 
-The manager does not grant trust or edit Codex private trust data.
+The manager does not grant trust or edit Codex private trust data. For Claude Code it edits only `~/.claude/settings.json`, and only through a backed-up merge whose result is verified to differ from the original by exactly this tool's own entry.
 
 ## Accepted Input
 
@@ -28,32 +29,33 @@ The Helper reads bounded JSON from Hook stdin and declares only:
 
 - `hook_event_name`;
 - `session_id`;
-- `turn_id`;
+- optional `turn_id` (Codex);
+- optional `prompt_id` (Claude Code);
 - optional `cwd`;
 - optional `stop_hook_active`.
 
 It proceeds only when:
 
 - the event is exactly `Stop`;
-- both identities are present, bounded, trimmed, and free of control characters;
-- `stop_hook_active` is exactly `false`.
+- exactly one host round field is present, and both identities are bounded, trimmed, and free of control characters;
+- `stop_hook_active` is not `true`.
 
-Unknown fields are ignored. The automation never reads `transcript_path`, prompt text, assistant answers, result summaries, tool input/output, logs, or private Codex data.
+Unknown fields are ignored. The automation never reads session-record paths, prompt text, assistant answers, result summaries, tool input/output, logs, or private host data. Claude Code additionally offers the final assistant message on this event; it is deliberately not declared and never read.
 
-The installed Hook supplies the expected root context, but the Helper does not authenticate the invoking process, root origin, or Codex version.
+The installed Hook supplies the expected root context, but the Helper does not authenticate the invoking process, root origin, or host version.
 
 ## Exact Capability Surface
 
 | Component | Allowed capability |
 | --- | --- |
-| Codex Hook runner | Execute one fixed `/bin/sh` wrapper command |
+| Host Hook runner | Execute one fixed `/bin/sh` wrapper command |
 | Wrapper | Read stdin, start/terminate the fixed Helper, drain remaining input, return neutral JSON |
 | Helper | Read bounded stdin; derive a safe message; call the ledger, Keychain store, and Telegram client |
 | Ledger | Create one exclusive private marker in the fixed attempts directory |
 | Keychain store | Read/write/delete exactly two fixed Generic Password accounts |
 | Telegram client | Make one HTTPS `sendMessage` request to Telegram Bot API |
 
-No component may append instructions to Codex, request continuation, approve permissions, start tasks, read conversations, or execute arbitrary tools.
+No component may append instructions to the host, request continuation, approve permissions, start tasks, read conversations, or execute arbitrary tools.
 
 ## Steering and Hard Guardrails
 
@@ -63,7 +65,7 @@ Non-prompt guardrails include:
 
 - one supported Hook event;
 - bounded input and identity fields;
-- `stop_hook_active = false`;
+- `stop_hook_active` is not `true`;
 - SHA-256 anonymous identity;
 - exclusive marker creation;
 - current-user owner, type, mode, and hash checks;
@@ -87,16 +89,16 @@ followed by one newline and exit status `0`. This is the only Hook-visible outpu
 
 The Telegram message contains only:
 
-- fixed status `Codex 本轮已结束`;
+- fixed status `Codex 本轮已结束` or `Claude Code 本轮已结束`;
 - safe project display name or `无本地项目`;
 - local time.
 
-No provider response body or internal result is returned to Codex.
+No provider response body or internal result is returned to the host.
 
 ## Side-Effect Ownership
 
 - The product owns the anonymous claim, Keychain access, and Telegram request.
-- Codex owns the lifecycle event and whether the trusted Hook is invoked.
+- The host owns the lifecycle event and whether the installed Hook is invoked.
 - Telegram owns API acceptance and downstream delivery.
 - The user owns setup, credentials, manual trust, and uninstall/purge decisions.
 - There are no agent-generated suggestions or agent-owned mutations.
@@ -114,4 +116,4 @@ No provider response body or internal result is returned to Codex.
 | Kill switch | Use the owned `manage.sh uninstall` path; explicit purge also removes credentials and anonymous state |
 | Scope change | New event types, message content, retry policy, or provider require a reviewed product and test update |
 
-The automation deliberately favors non-interference with Codex over guaranteed notification delivery.
+The automation deliberately favors non-interference with the host over guaranteed notification delivery.

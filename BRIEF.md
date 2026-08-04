@@ -6,19 +6,19 @@ Codex Telegram Notifier
 
 ## One-Sentence Definition
 
-一个供个人在当前 Mac 上使用的 Codex 完成提醒器：在用户发起的普通根对话轮次出现受支持的 `Stop` 后，通过用户自己的 Telegram Bot 尝试发送一条“Codex 本轮已结束”通知。
+一个供个人在当前 Mac 上使用的完成提醒器，同时支持 Codex 和 Claude Code：在用户发起的普通根对话轮次出现受支持的 `Stop` 后，通过用户自己的 Telegram Bot 尝试发送一条“本轮已结束”通知，首行标明是哪个宿主。
 
 ## Who It Serves
 
-第一位且当前唯一需要服务好的用户，是会把 Codex 任务留在后台、偶尔离开电脑，希望任务结束后能在 Telegram 收到提醒的本机使用者。
+第一位且当前唯一需要服务好的用户，是会把 Codex 或 Claude Code 任务留在后台、偶尔离开电脑，希望任务结束后能在 Telegram 收到提醒的本机使用者。
 
 ## Core Problem
 
-用户把一轮工作交给 Codex 后，不知道它什么时候结束，只能反复回来查看。当前需要解决的不是任务管理、状态总览或远程控制，而是让用户在这一轮到达结束点后收到一次远程提醒。
+用户把一轮工作交给 Codex 或 Claude Code 后，不知道它什么时候结束，只能反复回来查看。当前需要解决的不是任务管理、状态总览或远程控制，而是让用户在这一轮到达结束点后收到一次远程提醒。
 
 ## Smallest Useful Version
 
-在当前 Mac 和已验证的 Codex 版本上，只观察由用户发起的普通根轮次 `Stop`。同一 `session_id + turn_id` 最多尝试通知一次，消息只包含固定状态“Codex 本轮已结束”、安全的项目名称或兜底名称，以及本地时间。通知失败、配置缺失或 Helper 异常都不能阻止或改变 Codex 正常结束。Bot Token 和聊天目标只保存在获准的本机安全存储中。
+在当前 Mac 和已验证的宿主版本上，只观察由用户发起的普通根轮次 `Stop`。同一宿主的同一轮次（Codex 用 `session_id + turn_id`，Claude Code 用 `session_id + prompt_id`）最多尝试通知一次，消息只包含固定状态“Codex 本轮已结束”或“Claude Code 本轮已结束”、安全的项目名称或兜底名称，以及本地时间。通知失败、配置缺失或 Helper 异常都不能阻止或改变宿主正常结束。Bot Token 和聊天目标只保存在获准的本机安全存储中。
 
 ## Long-Term Direction
 
@@ -28,14 +28,14 @@ Codex Telegram Notifier
 
 ### Must Stay Simple
 
-- 当前只支持“用户提交一轮指令，Codex 工作，根轮次出现 `Stop`”的普通工作流。
+- 当前只支持“用户提交一轮指令，宿主工作，根轮次出现 `Stop`”的普通工作流。
 - 只配置完成提醒所需的根 `Stop` Hook；不为开始、进度、授权等待或内部子代理发送 Telegram。
-- 同一 `session_id + turn_id` 最多尝试一次通知，避免重复提醒。
+- 同一宿主的同一轮次最多尝试一次通知，避免重复提醒；两个宿主使用互相隔离的去重命名空间。
 - 通知文案使用“本轮已结束”，不把它描述成业务目标已经成功。
 - Telegram 消息只发送固定状态、安全项目名或兜底，以及时间；不发送提示词、回答、结果摘要、日志或本机完整路径。
-- Hook 始终中性、快速返回；发送失败不能影响 Codex。
+- Hook 始终中性、快速返回；发送失败不能影响宿主。
 - 凭据不进入仓库、fixture、日志、命令参数或 Hook 事件文件。
-- 当前只保证这台 Mac、当前验证过的 Codex 工作流和用户自己的 Telegram Bot。
+- 当前只保证这台 Mac、当前验证过的 Codex 与 Claude Code 工作流，以及用户自己的 Telegram Bot。
 - 公共仓库只保留完成个人版所需的源码、自动测试、安装方法和审阅文档；排除编译缓存、真实运行记录、历史探针和冻结的公开产品原型。
 
 ### Will Not Do
@@ -45,8 +45,8 @@ Codex Telegram Notifier
 - 当前不发送任务摘要、结果摘要、下一步建议、进度或授权提醒。
 - 当前不做暂停恢复、历史补发、复杂重试或“绝对只发送一次”的承诺。
 - 公共 GitHub 只作为源码归档，不承诺朋友安装、干净机器支持、二进制发行、签名或公证。
-- 当前不承诺跨 Codex 版本、Intel、其他 Mac、Windows 或 Linux 支持。
-- 不兼容会在根 `Stop` 后自动要求 Codex 继续而没有新用户指令的其他 Hook。
-- 不允许通过 Telegram 远程控制 Codex。
+- 当前不承诺跨 Codex 或 Claude Code 版本、Intel、其他 Mac、Windows 或 Linux 支持。
+- 不兼容会在根 `Stop` 后自动要求宿主继续而没有新用户指令的其他 Hook。
+- 不允许通过 Telegram 远程控制 Codex 或 Claude Code。
 - 不判断用户的业务目标是否真正成功。
-- 不读取 `transcript_path`、Codex 私有数据库、私有日志或界面像素。
+- 不读取会话记录路径、宿主私有数据库、私有日志或界面像素；Claude Code 在同一事件里提供的最后一句回复也刻意不读取。

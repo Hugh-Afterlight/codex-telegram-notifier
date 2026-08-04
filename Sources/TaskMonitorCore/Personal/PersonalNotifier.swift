@@ -1,18 +1,47 @@
 import CryptoKit
 import Foundation
 
+public enum PersonalNotificationSource: String, Sendable {
+    case codex
+    case claudeCode
+
+    var displayName: String {
+        switch self {
+        case .codex:
+            return "Codex"
+        case .claudeCode:
+            return "Claude Code"
+        }
+    }
+
+    // Each host keeps its own attempt namespace so identically named rounds
+    // from different hosts can never claim one another's marker. The Codex
+    // value is frozen; changing it would orphan existing markers.
+    var attemptDomain: String {
+        switch self {
+        case .codex:
+            return "codex-personal-round-v1"
+        case .claudeCode:
+            return "claude-code-personal-round-v1"
+        }
+    }
+}
+
 public struct PersonalNotificationAction: Equatable, Sendable {
+    public let source: PersonalNotificationSource
     public let attemptKey: String
     public let projectName: String
     public let message: String
     public let observedAt: Date
 
     public init(
+        source: PersonalNotificationSource,
         attemptKey: String,
         projectName: String,
         message: String,
         observedAt: Date
     ) {
+        self.source = source
         self.attemptKey = attemptKey
         self.projectName = projectName
         self.message = message
@@ -40,31 +69,48 @@ public struct PersonalNotifier: Sendable {
 
         guard let hookInput = try? JSONDecoder().decode(StopHookInput.self, from: input),
               hookInput.hookEventName == "Stop",
-              hookInput.stopHookActive == false,
+              hookInput.stopHookActive != true,
               Self.isValidIdentity(hookInput.sessionID),
-              Self.isValidIdentity(hookInput.turnID) else {
+              let round = Self.round(from: hookInput) else {
             return nil
         }
 
         let projectName = Self.safeProjectName(from: hookInput.cwd)
         let attemptKey = Self.attemptKey(
+            source: round.source,
             sessionID: hookInput.sessionID,
-            turnID: hookInput.turnID
+            roundID: round.identifier
         )
         let timestamp = Self.timestamp(observedAt, timeZone: timeZone)
         let message = """
-        Codex 本轮已结束
+        \(round.source.displayName) 本轮已结束
 
         项目：\(projectName)
         时间：\(timestamp)
         """
 
         return PersonalNotificationAction(
+            source: round.source,
             attemptKey: attemptKey,
             projectName: projectName,
             message: message,
             observedAt: observedAt
         )
+    }
+
+    // Codex identifies a round with turn_id, Claude Code with prompt_id.
+    // Exactly one host field is expected; a present but invalid one is a
+    // malformed round rather than a reason to fall through to the other host.
+    private static func round(
+        from hookInput: StopHookInput
+    ) -> (source: PersonalNotificationSource, identifier: String)? {
+        if let turnID = hookInput.turnID {
+            return isValidIdentity(turnID) ? (.codex, turnID) : nil
+        }
+        if let promptID = hookInput.promptID {
+            return isValidIdentity(promptID) ? (.claudeCode, promptID) : nil
+        }
+        return nil
     }
 
     private static func isValidIdentity(_ value: String) -> Bool {
@@ -99,10 +145,14 @@ public struct PersonalNotifier: Sendable {
         return trimmed
     }
 
-    private static func attemptKey(sessionID: String, turnID: String) -> String {
-        var material = Data("codex-personal-round-v1".utf8)
+    private static func attemptKey(
+        source: PersonalNotificationSource,
+        sessionID: String,
+        roundID: String
+    ) -> String {
+        var material = Data(source.attemptDomain.utf8)
         appendLengthSeparated(sessionID, to: &material)
-        appendLengthSeparated(turnID, to: &material)
+        appendLengthSeparated(roundID, to: &material)
 
         return SHA256.hash(data: material)
             .map { String(format: "%02x", $0) }
@@ -242,14 +292,18 @@ public struct PersonalNotificationRunner: Sendable {
 
 private struct StopHookInput: Decodable {
     let sessionID: String
-    let turnID: String
+    let turnID: String?
+    let promptID: String?
     let cwd: String?
     let hookEventName: String
+    // Absent means "not a continuation": a host that stops publishing this
+    // field must not silently disable delivery.
     let stopHookActive: Bool?
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
         case turnID = "turn_id"
+        case promptID = "prompt_id"
         case cwd
         case hookEventName = "hook_event_name"
         case stopHookActive = "stop_hook_active"

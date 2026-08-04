@@ -11,7 +11,8 @@
 | Chat target `op://` reference | Manager during `configure` | Local setup locator | User-supplied command argument; not used at runtime | Update the supplied reference when the 1Password field moves | Medium: same locator-disclosure risk as above. |
 | Keychain service/account identifiers | Keychain store | Public fixed identifier | Compiled source | Requires an explicit credential migration; do not rename casually | Medium: changing it makes existing credentials appear missing. |
 | Telegram API endpoint and time limits | Telegram client | Public fixed policy | Compiled source | Code change plus full offline and guarded live revalidation | Medium: mistakes can leak credentials or weaken failure isolation. |
-| Hook timeout and wrapper watchdog | Hook template and wrapper | Public fixed policy | Compiled shell/JSON behavior | Code change plus timing and neutral-output tests | High: an unsafe value can delay or interfere with Codex turn finalization. |
+| Hook timeout and wrapper watchdog | Hook template and wrapper | Public fixed policy | Compiled shell/JSON behavior | Code change plus timing and neutral-output tests | High: an unsafe value can delay or interfere with host turn finalization. |
+| Hook command string | Manager | Public fixed identifier | Compiled shell constant | Code change plus reinstalling both hooks | High: it is how the manager finds its own entry inside the shared `~/.claude/settings.json`; a drifted value orphans the installed entry. |
 
 ## Secret Handling Contract
 
@@ -27,12 +28,12 @@
 
 - Run the full offline validator.
 - Review the source and tested-environment limits.
-- Confirm both installation preflights are `ready`.
+- Confirm the runtime preflight is `ready` and each host preflight you intend to use is `ready`, `ready-by-merge`, or `ready-by-creation`.
 - Store the Bot Token and chat target as concealed 1Password fields.
 - Confirm no secret value is present in shell history, local files, or copied commands.
 - Run one fixed configuration test.
 - Treat `accepted`, `result_unknown`, and user-visible observation as separate evidence.
-- Install and manually trust the Hook only after the test gate passes.
+- Install the Hooks only after the test gate passes; manually trust the Codex Hook, and restart Claude Code to load its Hook.
 - Run `manage.sh check` and verify only safe status categories are shown.
 
 ## Rotation and Incident Response
@@ -41,6 +42,6 @@
 2. Revoke or rotate the Bot Token at Telegram when compromise is possible.
 3. Use explicit purge to remove the two exact Keychain items and owned state.
 4. Store replacement values in 1Password.
-5. Repeat preflight, installation, configuration, test, Hook installation, manual trust, and status checks.
+5. Repeat preflight, installation, configuration, test, Hook installation, Codex manual trust or Claude Code restart, and status checks.
 
-Do not edit Keychain databases, Codex private trust data, or install-state hashes by hand.
+Do not edit Keychain databases, Codex private trust data, or install-state hashes by hand. Edit `~/.claude/settings.json` through `manage.sh` so the backup and verification steps run.

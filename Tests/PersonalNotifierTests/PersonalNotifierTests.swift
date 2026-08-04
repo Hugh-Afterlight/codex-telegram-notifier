@@ -31,6 +31,7 @@ struct PersonalNotifierTests {
             )
         )
 
+        #expect(action.source == .codex)
         #expect(action.projectName == "Fictional Project")
         #expect(action.attemptKey.count == 64)
         #expect(action.message == """
@@ -44,6 +45,84 @@ struct PersonalNotifierTests {
         #expect(!action.message.contains("fictional-turn-001"))
         #expect(!action.message.contains("Private fictional"))
         #expect(!action.message.contains("transcript"))
+    }
+
+    @Test("A Claude Code root Stop is recognised through its prompt identifier")
+    func validClaudeCodeStopCreatesFixedMessage() throws {
+        let fullPath = "/Users/example/Private Workspace/Fictional Project"
+        let input = try jsonData([
+            "session_id": "fictional-session-alpha",
+            "prompt_id": "fictional-prompt-001",
+            "cwd": fullPath,
+            "hook_event_name": "Stop",
+            "stop_hook_active": false,
+            "permission_mode": "auto",
+            "effort": ["level": "high"],
+            "future_field": ["nested": "ignored"]
+        ])
+
+        let action = try #require(
+            PersonalNotifier().makeAction(
+                from: input,
+                observedAt: fixedDate,
+                timeZone: utc
+            )
+        )
+
+        #expect(action.source == .claudeCode)
+        #expect(action.projectName == "Fictional Project")
+        #expect(action.attemptKey.count == 64)
+        #expect(action.message == """
+        Claude Code 本轮已结束
+
+        项目：Fictional Project
+        时间：2024-07-23 11:04:05
+        """)
+        #expect(!action.message.contains(fullPath))
+        #expect(!action.message.contains("fictional-session-alpha"))
+        #expect(!action.message.contains("fictional-prompt-001"))
+        #expect(!action.message.contains("auto"))
+    }
+
+    @Test("One round identifier claims separate markers per host")
+    func hostsKeepSeparateAttemptNamespaces() throws {
+        let notifier = PersonalNotifier()
+        let codex = try #require(notifier.makeAction(
+            from: try stopData(sessionID: "shared", turnID: "shared-round")
+        ))
+        let claudeCode = try #require(notifier.makeAction(
+            from: try claudeCodeStopData(sessionID: "shared", promptID: "shared-round")
+        ))
+
+        #expect(codex.source == .codex)
+        #expect(claudeCode.source == .claudeCode)
+        #expect(codex.attemptKey != claudeCode.attemptKey)
+    }
+
+    @Test("An absent continuation flag is a normal round, not a silent stop")
+    func absentContinuationFlagStillNotifies() throws {
+        let notifier = PersonalNotifier()
+        let codex = try #require(notifier.makeAction(
+            from: try jsonData([
+                "session_id": "fictional-session",
+                "turn_id": "fictional-turn",
+                "cwd": "/tmp/Fictional Project",
+                "hook_event_name": "Stop"
+            ])
+        ))
+        let claudeCode = try #require(notifier.makeAction(
+            from: try jsonData([
+                "session_id": "fictional-session",
+                "prompt_id": "fictional-prompt",
+                "cwd": "/tmp/Fictional Project",
+                "hook_event_name": "Stop"
+            ])
+        ))
+
+        #expect(codex.source == .codex)
+        #expect(claudeCode.source == .claudeCode)
+        #expect(codex.projectName == "Fictional Project")
+        #expect(claudeCode.projectName == "Fictional Project")
     }
 
     @Test("Round identity is stable, length separated, and distinguishes turns")
@@ -112,8 +191,21 @@ struct PersonalNotifierTests {
             ]),
             try jsonData([
                 "session_id": "session",
-                "turn_id": "turn",
-                "hook_event_name": "Stop"
+                "prompt_id": " ",
+                "hook_event_name": "Stop",
+                "stop_hook_active": false
+            ]),
+            try jsonData([
+                "session_id": "session",
+                "prompt_id": "",
+                "hook_event_name": "Stop",
+                "stop_hook_active": false
+            ]),
+            try jsonData([
+                "session_id": "session",
+                "prompt_id": "prompt",
+                "hook_event_name": "Stop",
+                "stop_hook_active": true
             ])
         ]
 
@@ -368,6 +460,23 @@ struct PersonalNotifierTests {
         var object: [String: Any] = [
             "session_id": sessionID,
             "turn_id": turnID,
+            "hook_event_name": "Stop",
+            "stop_hook_active": false
+        ]
+        if let cwd {
+            object["cwd"] = cwd
+        }
+        return try jsonData(object)
+    }
+
+    private func claudeCodeStopData(
+        sessionID: String = "fictional-session",
+        promptID: String = "fictional-prompt",
+        cwd: String? = "/tmp/Fictional Project"
+    ) throws -> Data {
+        var object: [String: Any] = [
+            "session_id": sessionID,
+            "prompt_id": promptID,
             "hook_event_name": "Stop",
             "stop_hook_active": false
         ]

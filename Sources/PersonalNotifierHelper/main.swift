@@ -5,9 +5,9 @@ import TaskMonitorCore
 private let neutralHookOutput = Data("{}\n".utf8)
 private let maximumCredentialInputBytes = PersonalKeychainStore.maximumCredentialBytes + 2
 private let testMessage = """
-Codex Telegram Notifier 测试消息
+Telegram Notifier 测试消息
 
-这是一条配置测试，不包含 Codex 任务内容。
+这是一条配置测试，不包含 Codex 或 Claude Code 的任务内容。
 """
 
 private enum HelperError: Error {

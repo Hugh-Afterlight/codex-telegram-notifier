@@ -6,7 +6,7 @@
 ./scripts/v0-personal/validate-offline.sh
 ```
 
-The repository contains 23 Swift tests in 3 suites. The validation script also runs shell and fake-HOME integration checks. It uses test doubles and temporary directories; it must not access real Telegram, real Keychain items, or the real Codex Hook.
+The repository contains 26 Swift tests in 3 suites. The validation script also runs shell and fake-HOME integration checks. It uses test doubles and temporary directories; it must not access real Telegram, real Keychain items, the real Codex Hook, or the real `~/.claude/settings.json`.
 
 There is no CI workflow in this source archive. These checks are the required local release gate, but they do not currently gate merges to `main` automatically.
 
@@ -16,6 +16,8 @@ There is no CI workflow in this source archive. These checks are the required lo
 | --- | --- | --- | --- |
 | Valid root Stop | Accept only a valid root `Stop`; generate only fixed status, safe project/fallback, and local time | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
 | Round identity | Length-separated `session_id + turn_id` is stable; different turns cannot collide through simple concatenation | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
+| Host resolution | A Codex `turn_id` and a Claude Code `prompt_id` produce the matching fixed message; one identical round identifier claims separate markers per host | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
+| Absent continuation flag | A missing `stop_hook_active` is a normal round for both hosts rather than a silent stop | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
 | Unsupported input | Malformed, incomplete, oversized, non-Stop, and `stop_hook_active = true` input must produce no action | `PersonalNotifierTests.swift`; direct Helper checks in `validate-offline.sh` | Existing unit and integration |
 | Project privacy | Full or unsafe paths must not enter the message; unsafe input becomes fallback | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
 | Anonymous marker | Marker contains no raw identity/message/path and uses private schema and permissions | `PersonalNotifierTests.swift`; `PersonalAttemptLedger.swift` | Existing automated unit |
@@ -26,7 +28,8 @@ There is no CI workflow in this source archive. These checks are the required lo
 | Keychain failures | Invalid, missing, locked/unavailable, malformed, failed write, and partial delete never expose or broaden access | `PersonalCredentialTests.swift` | Existing automated unit with fake backend |
 | Telegram request | One safe POST for success; rejection, timeout, disconnect, malformed/oversized response, redirect, and invalid credentials do not retry | `PersonalTelegramClientTests.swift`; `PersonalTelegramClient.swift` | Existing automated network-double integration |
 | Wrapper neutrality | Missing, failing, and TERM-ignoring Helpers must return exact neutral output before the Hook timeout | `validate-offline.sh`; `run-personal-notifier.sh` | Existing shell integration |
-| Install preflight | Existing support or Hook targets must block without overwrite or partial runtime | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
+| Install preflight | Existing support or Codex Hook targets must block without overwrite or partial runtime | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
+| Claude settings merge | Unrelated keys, unrelated hook events, and unrelated Stop groups survive the merge; a repeated install is idempotent; a non-object settings file is refused unedited; removal restores the original document exactly | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
 | Configure/test evidence | Partial credential failures clean up or report uncertainty; accepted and user-visible evidence cannot impersonate each other | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
 | Hook transaction | Unsafe/missing evidence and ownership-state write failure must leave no installed Hook | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
 | Status and uninstall | Mode/hash drift is detected; default uninstall preserves credentials/attempts; explicit purge removes exact owned state | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
@@ -39,7 +42,7 @@ There is no CI workflow in this source archive. These checks are the required lo
 | --- | --- | --- | --- |
 | Clean-clone reproducibility | A new clone in the tested environment builds and passes the same offline validator without relying on parent-workspace files | Guarded local integration | Proposed release check |
 | Real Keychain setup | On an explicitly approved disposable/test setup, the two exact items import, read without Hook UI, and purge without touching others | Guarded live | Proposed when Keychain code changes |
-| Real Codex Hook contract | A user-started root turn on a newly supported Codex version produces the documented minimal fields and neutral completion | Guarded live + manual review | Proposed for every support-range change |
+| Real host Hook contract | A user-started root turn on a newly supported Codex or Claude Code version produces the documented minimal fields and neutral completion | Guarded live + manual review | Proposed for every support-range change |
 | Manual trust boundary | Hook remains inactive before manual trust and active only after the user reviews the exact command | Manual review | Proposed for every support-range change |
 | Telegram visibility | A fixed test or one ordinary completion is visible in the intended chat without being mislabeled as guaranteed delivery | Guarded live + user confirmation | Proposed only with explicit credentials and approval |
 
@@ -49,11 +52,12 @@ There is no CI workflow in this source archive. These checks are the required lo
 | --- | --- | --- |
 | High | No automated test can prove Telegram displayed a message to a client. | API acceptance and user-visible delivery can differ. |
 | High | No test can guarantee exactly-once delivery after a request has started. | A provider acceptance followed by connection loss may remain ambiguous. |
-| High | No compatibility evidence exists for other Codex versions, other Macs, Intel, Windows, or Linux. | Hook fields, trust behavior, Keychain, and shell utilities may differ. |
+| High | No compatibility evidence exists for other Codex or Claude Code versions, other Macs, Intel, Windows, or Linux. | Hook fields, trust behavior, Keychain, and shell utilities may differ. |
 | High | The Helper does not authenticate caller or root provenance. | Another same-user process with local execution access can construct a valid event. |
 | Medium | Concurrency coverage is in-process; there is no concurrent multi-process or crash-point matrix. | The marker policy is strong for tested paths but is not a crash-recovery or exactly-once protocol. |
 | Medium | Manual Codex Hook trust cannot be established by the offline suite. | A correct file can remain inactive until the user reviews it. |
-| Medium | Existing user Hook files are not merged. | Installation intentionally stops; coexistence is unsupported rather than untested success. |
+| Medium | An existing `~/.codex/hooks.json` is not merged. | Installation intentionally stops; coexistence is unsupported rather than untested success. |
+| Medium | The Claude Code merge is verified structurally, not against a live Claude Code. | A settings file this tool accepts could still be rejected by a future Claude Code schema change. |
 | Low | Attempt markers have no automatic retention cleanup. | Long-running use accumulates small private marker files until purge. |
 | Low | There is no hosted CI gate. | A maintainer must run the local validator and inspect its result before merging or publishing. |
 

@@ -9,12 +9,12 @@ Authorization is derived from:
 - the current macOS user owning the runtime and local state;
 - regular-file, directory, POSIX mode, and SHA-256 checks;
 - two fixed Keychain service/account pairs;
-- the user's manual Codex Hook trust decision;
+- the user's manual Codex Hook trust decision, and for Claude Code the user's explicit merge into `~/.claude/settings.json`;
 - the Bot Token authorizing the request at Telegram.
 
-`session_id + turn_id` identifies a local round for de-duplication. It is not an authorization claim.
+`session_id + turn_id` (Codex) or `session_id + prompt_id` (Claude Code) identifies a local round for de-duplication. It is not an authorization claim.
 
-The Helper trusts the manually installed Hook context; it does not authenticate the invoking process, root origin, or Codex version. Any same-user process able to invoke the Helper with valid input can exercise the same local capability.
+The Helper trusts the installed Hook context; it does not authenticate the invoking process, root origin, or host version. Any same-user process able to invoke the Helper with valid input can exercise the same local capability.
 
 ## Actors
 
@@ -22,7 +22,7 @@ The Helper trusts the manually installed Hook context; it does not authenticate 
 | --- | --- |
 | Current local user | Explicitly run setup, test, status, uninstall, and purge commands; choose 1Password references; review Hook trust |
 | 1Password CLI | Read only the two references supplied by the user during `configure` |
-| Codex Hook runner | Invoke only the trusted root `Stop` command with Hook JSON on stdin |
+| Host Hook runner | Invoke only the installed root `Stop` command with Hook JSON on stdin |
 | Installed wrapper | Start the fixed Helper, enforce the watchdog, suppress child output, return neutral JSON |
 | Installed Helper | Validate Hook input; access owned state; read/write the two fixed Keychain items through management modes; call Telegram |
 | Telegram Bot API | Authenticate the Bot Token and accept or reject `sendMessage` |
@@ -41,8 +41,10 @@ The Helper trusts the manually installed Hook context; it does not authenticate 
 | Bot Token / chat target runtime read | No UI path in product | Safe status only | Forbidden | Two exact Keychain items | None |
 | Bot Token / chat target delete | Explicit purge | Invoke verified Helper | Forbidden | Delete two exact accounts | None |
 | Telegram `sendMessage` | Trigger test or ordinary Codex use | Test via Helper only | Forbidden | One bounded request | Telegram accepts/rejects |
-| User Hook file / create | Explicit command | Create only when absent | None | None | None |
+| Codex Hook file / create | Explicit command | Create only when absent | None | None | None |
+| Claude settings file / merge | Explicit command | Back up, add one entry, verify nothing else changed | None | None | None |
 | Codex Hook trust / grant | Manual decision | Forbidden | None | None | Codex stores decision |
+| Claude settings keys outside `hooks` | Owned by the user | Must round-trip byte-identical | None | None | None |
 | Other Hook/config/plugin state | Outside product scope | Forbidden | Forbidden | Forbidden | None |
 
 ## Local File Controls
@@ -51,7 +53,8 @@ The Helper trusts the manually installed Hook context; it does not authenticate 
 - Runtime executables must be regular, non-symlink files owned by the current user with mode `0700`.
 - Hook, hashes, evidence markers, and attempt files must be regular, non-symlink files owned by the current user with mode `0600`.
 - Installed Helper, wrapper, and Hook contents must match recorded SHA-256 values before status or removal is trusted.
-- Existing targets are denied rather than merged.
+- Exclusively owned targets are denied rather than merged.
+- The one shared target, `~/.claude/settings.json`, is merged only after a backup, and only when removing this tool's entry from the result reproduces the original document exactly.
 
 ## Keychain Controls
 

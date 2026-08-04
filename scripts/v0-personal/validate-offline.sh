@@ -76,9 +76,9 @@ do
         || { echo "An expected personal test suite did not run." >&2; exit 1; }
 done
 /usr/bin/grep -F \
-    'Test run with 23 tests in 3 suites passed' \
+    'Test run with 26 tests in 3 suites passed' \
     "$swift_test_log" > /dev/null \
-    || { echo "The runtime test summary was not exactly 23 tests / 3 suites passed." >&2; exit 1; }
+    || { echo "The runtime test summary was not exactly 26 tests / 3 suites passed." >&2; exit 1; }
 if /usr/bin/grep -Eiq 'Test .* (skipped|disabled)' "$swift_test_log"; then
     echo "A personal test was skipped or disabled." >&2
     exit 1
@@ -99,11 +99,11 @@ declared_suite_count=$(
         | /usr/bin/wc -l \
         | /usr/bin/tr -d ' '
 )
-[ "$declared_test_count" = 23 ] \
-    || { echo "Expected exactly 23 personal tests, found $declared_test_count." >&2; exit 1; }
+[ "$declared_test_count" = 26 ] \
+    || { echo "Expected exactly 26 personal tests, found $declared_test_count." >&2; exit 1; }
 [ "$declared_suite_count" = 3 ] \
     || { echo "Expected exactly 3 personal suites, found $declared_suite_count." >&2; exit 1; }
-printf '%s\n' "Personal test contract: 23 tests / 3 suites."
+printf '%s\n' "Personal test contract: 26 tests / 3 suites."
 
 echo "Building the personal Helper (release)…"
 swift build -c release --product codex-personal-notifier-helper
@@ -346,7 +346,7 @@ configure_and_test_fake_runtime() {
     fi
     [ ! -e "$accepted_visible_marker" ] \
         || { echo "API accepted evidence created a user-visible fallback marker." >&2; exit 1; }
-    run_manage "$test_home" install-hook
+    run_manage "$test_home" install-hook codex
 }
 
 echo "Checking fake-HOME plan and fail-closed preflights…"
@@ -356,7 +356,7 @@ plan_output=$(run_manage "$plan_home" plan)
 printf '%s\n' "$plan_output" \
     | /usr/bin/grep -F 'runtime-preflight: ready' > /dev/null
 printf '%s\n' "$plan_output" \
-    | /usr/bin/grep -F 'hook-preflight: ready' > /dev/null
+    | /usr/bin/grep -F 'hook-codex-preflight: ready' > /dev/null
 
 existing_support_home=$validation_root/existing-support-home
 existing_support="$existing_support_home/Library/Application Support/Codex Telegram Notifier"
@@ -501,7 +501,7 @@ fi
 
 printf '%s\n' modified > "$visible_marker"
 /bin/chmod 600 "$visible_marker"
-if run_manage "$visible_home" install-hook > /dev/null 2>&1; then
+if run_manage "$visible_home" install-hook codex > /dev/null 2>&1; then
     echo "Hook installation accepted modified user-visible evidence." >&2
     exit 1
 fi
@@ -510,7 +510,7 @@ fi
 
 printf '%s\n' visible-after-result-unknown-v1 > "$visible_marker"
 /bin/chmod 644 "$visible_marker"
-if run_manage "$visible_home" install-hook > /dev/null 2>&1; then
+if run_manage "$visible_home" install-hook codex > /dev/null 2>&1; then
     echo "Hook installation accepted user-visible evidence with mode drift." >&2
     exit 1
 fi
@@ -522,7 +522,7 @@ visible_symlink_target=$validation_root/visible-marker-target
 printf '%s\n' visible-after-result-unknown-v1 > "$visible_symlink_target"
 /bin/chmod 600 "$visible_symlink_target"
 /bin/ln -s "$visible_symlink_target" "$visible_marker"
-if run_manage "$visible_home" install-hook > /dev/null 2>&1; then
+if run_manage "$visible_home" install-hook codex > /dev/null 2>&1; then
     echo "Hook installation accepted symlinked user-visible evidence." >&2
     exit 1
 fi
@@ -536,7 +536,7 @@ run_manage \
     --after-result-unknown \
     --confirm-exact-test-message-visible \
     > /dev/null
-run_manage "$visible_home" install-hook
+run_manage "$visible_home" install-hook codex
 [ ! -e "$visible_home/fake-op-invoked" ] \
     && [ ! -e "$visible_home/fake-test-invoked" ] \
     || { echo "The user-visible Hook path invoked 1Password or test/network." >&2; exit 1; }
@@ -573,7 +573,7 @@ hook_rollback_root="$hook_rollback_home/Library/Application Support/Codex Telegr
 hook_rollback_hash=$hook_rollback_root/v0-personal/install-state/hook.sha256
 /bin/mkdir "$hook_rollback_hash"
 /bin/chmod 700 "$hook_rollback_hash"
-if run_manage "$hook_rollback_home" install-hook > /dev/null 2>&1; then
+if run_manage "$hook_rollback_home" install-hook codex > /dev/null 2>&1; then
     echo "Hook installation ignored an unsafe ownership-state target." >&2
     exit 1
 fi
@@ -628,7 +628,7 @@ PY
 check_output=$(run_manage "$default_home" check)
 printf '%s\n' "$check_output" | /usr/bin/grep -Fx 'runtime: installed' > /dev/null
 printf '%s\n' "$check_output" | /usr/bin/grep -Fx 'credentials: configured' > /dev/null
-printf '%s\n' "$check_output" | /usr/bin/grep -Fx 'hook: installed' > /dev/null
+printf '%s\n' "$check_output" | /usr/bin/grep -Fx 'hook-codex: installed' > /dev/null
 
 /bin/chmod 755 "$installed_helper"
 unsafe_runtime_check=$(run_manage "$default_home" check 2>&1 || :)
@@ -647,7 +647,7 @@ printf '%s\n' "$unsafe_attempts_check" \
 /bin/chmod 644 "$installed_hook"
 unsafe_hook_check=$(run_manage "$default_home" check 2>&1 || :)
 printf '%s\n' "$unsafe_hook_check" \
-    | /usr/bin/grep -Fx 'hook: modified' > /dev/null \
+    | /usr/bin/grep -Fx 'hook-codex: modified' > /dev/null \
     || { echo "Hook mode drift was not detected." >&2; exit 1; }
 /bin/chmod 600 "$installed_hook"
 
@@ -691,6 +691,105 @@ run_manage "$purge_home" uninstall --purge --confirm-purge
     || { echo "Purge retained the owned Hook." >&2; exit 1; }
 [ ! -e "$purge_root" ] \
     || { echo "Purge retained the owned support root." >&2; exit 1; }
+
+echo "Checking fake-HOME Claude Code settings-merge boundaries…"
+claude_home=$validation_root/claude-home
+install_fake_runtime "$claude_home"
+run_manage "$claude_home" configure "$bot_reference" "$chat_reference"
+run_manage "$claude_home" test
+/bin/mkdir -p "$claude_home/.claude"
+claude_settings=$claude_home/.claude/settings.json
+claude_settings_original=$validation_root/claude-settings-original.json
+
+/usr/bin/python3 - "$claude_settings" <<'PY'
+import json
+import sys
+
+original = {
+    "tui": "fullscreen",
+    "enabledPlugins": {"fictional-plugin@fictional-market": True},
+    "hooks": {
+        "PostToolUse": [
+            {
+                "matcher": "Write",
+                "hooks": [{"type": "command", "command": "/usr/bin/true"}],
+            }
+        ],
+        "Stop": [{"hooks": [{"type": "command", "command": "/usr/bin/true"}]}],
+    },
+}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump(original, handle, indent=2)
+PY
+/bin/cp "$claude_settings" "$claude_settings_original"
+
+run_manage "$claude_home" install-hook claude > /dev/null
+
+/usr/bin/python3 - "$claude_settings" "$claude_settings_original" <<'PY'
+import json
+import sys
+
+notifier_command = (
+    '/bin/sh "$HOME/Library/Application Support/Codex Telegram Notifier'
+    '/bin/run-personal-notifier.sh"'
+)
+
+with open(sys.argv[1], "r", encoding="utf-8") as handle:
+    merged = json.load(handle)
+with open(sys.argv[2], "r", encoding="utf-8") as handle:
+    original = json.load(handle)
+
+for key in ("tui", "enabledPlugins"):
+    if merged.get(key) != original.get(key):
+        raise SystemExit(f"Merging the Hook changed the unrelated key {key}")
+if merged["hooks"]["PostToolUse"] != original["hooks"]["PostToolUse"]:
+    raise SystemExit("Merging the Hook changed an unrelated hook event")
+
+stop = merged["hooks"]["Stop"]
+if len(stop) != 2:
+    raise SystemExit("Merging the Hook did not append exactly one Stop group")
+if stop[0] != original["hooks"]["Stop"][0]:
+    raise SystemExit("Merging the Hook rewrote an unrelated Stop group")
+if stop[1] != {
+    "hooks": [
+        {"type": "command", "command": notifier_command, "timeout": 3}
+    ]
+}:
+    raise SystemExit("Merged Claude Code Hook contract changed")
+PY
+
+repeat_output=$(run_manage "$claude_home" install-hook claude)
+printf '%s\n' "$repeat_output" \
+    | /usr/bin/grep -Fx 'hook-claude: already installed' > /dev/null \
+    || { echo "A repeated Claude Hook install was not idempotent." >&2; exit 1; }
+
+claude_check=$(run_manage "$claude_home" check)
+printf '%s\n' "$claude_check" | /usr/bin/grep -Fx 'hook-claude: installed' > /dev/null \
+    || { echo "check did not report the installed Claude Hook." >&2; exit 1; }
+
+run_manage "$claude_home" uninstall-hook claude > /dev/null
+/usr/bin/python3 - "$claude_settings" "$claude_settings_original" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as handle:
+    reduced = json.load(handle)
+with open(sys.argv[2], "r", encoding="utf-8") as handle:
+    original = json.load(handle)
+
+if reduced != original:
+    raise SystemExit("Removing the Claude Hook did not restore the original settings")
+PY
+
+printf '%s\n' '[]' > "$claude_settings"
+if run_manage "$claude_home" install-hook claude > /dev/null 2>&1; then
+    echo "install-hook claude accepted a settings file that is not an object." >&2
+    exit 1
+fi
+[ "$(/bin/cat "$claude_settings")" = "[]" ] \
+    || { echo "A refused Claude Hook install still edited the settings file." >&2; exit 1; }
+
+run_manage "$claude_home" uninstall --purge --confirm-purge > /dev/null
 
 echo "Checking repository privacy and execution boundaries…"
 production_personal_files='
