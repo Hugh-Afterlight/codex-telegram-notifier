@@ -44,7 +44,7 @@ Claude Code Mac mini 本轮已结束
 | --- | --- |
 | macOS | 26.5.2（`25F84`） |
 | 硬件 | Apple Silicon（`arm64`） |
-| Codex Desktop 兼容性基线 | 0.145.0-alpha.30 |
+| Codex 兼容性基线 | Desktop 26.730.61639（内置核心 0.147.0-alpha.1.2）；早前验证过 Desktop 0.145.0-alpha.30 |
 | Claude Code 兼容性基线 | 桌面 App，`Stop` Hook 载荷含 `prompt_id` |
 | Swift | 6.3.3 |
 | 1Password CLI | 2.32.1 |
@@ -77,7 +77,7 @@ Swift package 声明的最低部署目标是 macOS 13，但这不代表已经验
 
 两个宿主的写入策略不同，这是它们的文件归属决定的：
 
-- `~/.codex/hooks.json` 由本工具独占。已存在就停止，不合并、不覆盖。
+- `~/.codex/hooks.json` 由本工具独占。已存在就停止，不合并、不覆盖。Codex 也支持在 `config.toml` 里内联声明同一个钩子，但**两处都写会被加载两次**，导致重复通知，所以本工具只用 `hooks.json`。
 - `~/.claude/settings.json` 与其他设置共享，因此只能合并写入。安装前会备份，写入后会逐项验证：除了本工具新增的那一条 Hook，文件其余部分必须完全一致，否则不落盘。
 
 ### 验证源码
@@ -163,7 +163,7 @@ Claude Code 这条会先备份 `~/.claude/settings.json`，并把备份路径打
 
 #### 7. 让宿主加载 Hook
 
-- **Codex**：打开 `/hooks`，检查唯一的 `Stop` command 及其已安装 wrapper，然后手工信任。设置脚本不会修改 Codex 的私有信任数据。
+- **Codex**：找到 Codex 的 Hook 审核界面，检查唯一的 `Stop` command 及其已安装 wrapper，然后手工信任。设置脚本不会修改 Codex 的私有信任数据。入口随版本变化：CLI 用 `/hooks`；桌面版在 **Settings → Hooks**（列表为空时先点 *Reload hooks*，然后在 *User config* 下面点 *Trust*）。信任绑定的是命令内容的哈希，所以命令字符串一旦变化就要重新信任。
 - **Claude Code**：没有单独的信任步骤，重启 Claude Code 即可加载。每个会话在启动时读取一次 Hook 配置。
 
 #### 8. 检查安全状态
@@ -306,7 +306,7 @@ Only the following environment has been tested:
 | --- | --- |
 | macOS | 26.5.2 (`25F84`) |
 | Hardware | Apple Silicon (`arm64`) |
-| Codex Desktop compatibility baseline | 0.145.0-alpha.30 |
+| Codex compatibility baseline | Desktop 26.730.61639 (bundled core 0.147.0-alpha.1.2); previously verified on Desktop 0.145.0-alpha.30 |
 | Claude Code compatibility baseline | Desktop app, `Stop` Hook payload carrying `prompt_id` |
 | Swift | 6.3.3 |
 | 1Password CLI | 2.32.1 |
@@ -339,7 +339,7 @@ The product does not read session-record paths, prompts, answers, tool content, 
 
 The two hosts are written differently because they own their files differently:
 
-- `~/.codex/hooks.json` is owned exclusively by this tool. An existing file is a stop condition; it is never merged or overwritten.
+- `~/.codex/hooks.json` is owned exclusively by this tool. An existing file is a stop condition; it is never merged or overwritten. Codex also accepts the same Hook inline in `config.toml`, but declaring it in **both places loads it twice** and produces duplicate notifications, so this tool uses `hooks.json` only.
 - `~/.claude/settings.json` is shared with unrelated settings, so it can only be merged. The file is backed up first, and the merged result is verified entry by entry: apart from the one Hook this tool adds, every other part of the document must be identical or nothing is written.
 
 ### Validate the Source
@@ -425,7 +425,7 @@ The Claude Code path backs up `~/.claude/settings.json` first and prints the bac
 
 #### 7. Let the host load the Hook
 
-- **Codex**: open `/hooks`, inspect the single `Stop` command and its installed wrapper, then trust it manually. The setup script does not modify Codex private trust data.
+- **Codex**: open Codex's Hook review surface, inspect the single `Stop` command and its installed wrapper, then trust it manually. The setup script does not modify Codex private trust data. The entry point differs by version: `/hooks` in the CLI; **Settings → Hooks** in the desktop app (press *Reload hooks* if the list is empty, then *Trust* under *User config*). Trust is bound to a hash of the command, so a changed command string has to be trusted again.
 - **Claude Code**: there is no separate trust step; restart Claude Code to load it. Each session reads the Hook configuration once at startup.
 
 #### 8. Check safe status

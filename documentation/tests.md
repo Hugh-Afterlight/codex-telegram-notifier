@@ -58,7 +58,8 @@ There is no CI workflow in this source archive. These checks are the required lo
 | High | No compatibility evidence exists for other Codex or Claude Code versions, other Macs, Intel, Windows, or Linux. | Hook fields, trust behavior, Keychain, and shell utilities may differ. |
 | High | The Helper does not authenticate caller or root provenance. | Another same-user process with local execution access can construct a valid event. |
 | Medium | Concurrency coverage is in-process; there is no concurrent multi-process or crash-point matrix. | The marker policy is strong for tested paths but is not a crash-recovery or exactly-once protocol. |
-| Medium | Manual Codex Hook trust cannot be established by the offline suite. | A correct file can remain inactive until the user reviews it. |
+| Medium | Manual Codex Hook trust cannot be established by the offline suite. | A correct file can remain inactive until the user reviews it, and an untrusted Hook is skipped silently, so the only local signal is the absence of new attempt markers. |
+| Medium | The Codex trust surface moves between versions. | A documented entry point can disappear, as `/hooks` did in the desktop app, leaving an installed Hook that never fires. |
 | Medium | An existing `~/.codex/hooks.json` is not merged. | Installation intentionally stops; coexistence is unsupported rather than untested success. |
 | Medium | The Claude Code merge is verified structurally, not against a live Claude Code. | A settings file this tool accepts could still be rejected by a future Claude Code schema change. |
 | Low | Attempt markers have no automatic retention cleanup. | Long-running use accumulates small private marker files until purge. |

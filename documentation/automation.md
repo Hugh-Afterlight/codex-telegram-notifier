@@ -19,7 +19,7 @@ Automation is disabled until the user:
 4. runs one fixed test;
 5. establishes safe test evidence;
 6. installs the Hook for the chosen host or hosts;
-7. reviews and trusts the exact Hook manually in Codex, and restarts Claude Code so it loads its Hook.
+7. reviews and trusts the exact Hook manually in Codex — `/hooks` in the CLI, Settings → Hooks in the desktop app — and restarts Claude Code so it loads its Hook.
 
 The manager does not grant trust or edit Codex private trust data. For Claude Code it edits only `~/.claude/settings.json`, and only through a backed-up merge whose result is verified to differ from the original by exactly this tool's own entry.
 
