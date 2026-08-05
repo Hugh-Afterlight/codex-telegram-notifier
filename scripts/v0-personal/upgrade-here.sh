@@ -30,28 +30,62 @@ die() {
 [ "$#" -le 1 ] \
     || die "Usage: upgrade-here.sh [device-label]"
 
-# The label is either given explicitly or derived from the hardware model.
-# hw.model is a product identifier such as Macmini9,1, so it never carries the
-# owner's name the way the macOS computer name does.
+# The label is either given explicitly or derived from the hardware family.
+#
+# The family comes from system_profiler's machine_name ("Mac mini", "MacBook
+# Air"), not from hw.model: since Apple Silicon, hw.model is an opaque
+# identifier such as Mac16,10 that does not say which family it belongs to.
+# Neither source carries the owner's name the way the macOS computer name does,
+# and nothing else from that report is read.
 if [ "$#" -eq 1 ]; then
     device_label=$1
 else
-    hardware=$(/usr/sbin/sysctl -n hw.model 2> /dev/null || :)
-    case $hardware in
-        Macmini*)
+    hardware_model=$(/usr/sbin/sysctl -n hw.model 2> /dev/null || :)
+    hardware_family=
+    if [ -x /usr/sbin/system_profiler ] && [ -x /usr/bin/jq ]; then
+        hardware_family=$(
+            /usr/sbin/system_profiler -json SPHardwareDataType 2> /dev/null \
+                | /usr/bin/jq -r '.SPHardwareDataType[0].machine_name // empty' \
+                2> /dev/null || :
+        )
+    fi
+
+    case $hardware_family in
+        'Mac mini'|'Mac Mini')
             device_label='Mac mini'
             ;;
         MacBook*)
             device_label='MacBook'
             ;;
-        MacStudio*|Mac13*|Mac14*|Mac15*|Mac16*)
-            die "This Mac model is not mapped to a label. Pass one: upgrade-here.sh 'Studio'"
+        '')
+            # No readable family: fall back to the older identifiers, which
+            # still name the family on Intel and pre-2022 Macs.
+            case $hardware_model in
+                Macmini*)
+                    device_label='Mac mini'
+                    ;;
+                MacBook*)
+                    device_label='MacBook'
+                    ;;
+                *)
+                    die "Could not read this Mac's family (hw.model: ${hardware_model:-unknown}). Pass a label: upgrade-here.sh 'My Mac'"
+                    ;;
+            esac
             ;;
         *)
-            die "Could not name this Mac from hw.model. Pass one: upgrade-here.sh 'My Mac'"
+            # Any other family name is already a safe product name, so it is
+            # used as the label rather than refused.
+            device_label=$hardware_family
             ;;
     esac
 fi
+
+case $device_label in
+    ''|*'
+'*)
+        die "The device label must be one non-empty line."
+        ;;
+esac
 
 printf '%s\n' "== 1/4 offline validation =="
 /bin/sh "$validator" > /dev/null \
