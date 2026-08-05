@@ -186,10 +186,18 @@ hook-claude: installed
 
 ### 更新到新版本
 
-拉取新代码后，用原地升级重建运行时，不需要删任何目录：
+拉取新代码后，一条命令完成全部更新：
 
 ```sh
 git pull
+./scripts/v0-personal/upgrade-here.sh
+```
+
+`upgrade-here.sh` 依次执行离线验证、原地升级、按 `hw.model` 自动命名本机、状态检查，最后发一条验证通知。它存在的理由是让多机更新变成一条短命令，而不是一段需要正确转义的 shell——那种形式一经转手就会出错。想指定别的标识就传参数：`./scripts/v0-personal/upgrade-here.sh 'Studio'`。
+
+只想单独重建运行时的话：
+
+```sh
 ./scripts/v0-personal/manage.sh upgrade-runtime
 ```
 
@@ -440,10 +448,18 @@ hook-claude: installed
 
 ### Update to a New Version
 
-After pulling new code, rebuild the runtime in place; no directory has to be deleted:
+After pulling new code, one command does the whole update:
 
 ```sh
 git pull
+./scripts/v0-personal/upgrade-here.sh
+```
+
+`upgrade-here.sh` runs the offline validation, upgrades the runtime in place, names this Mac from `hw.model`, checks status, and sends one verification notification. It exists so that updating several machines is one short command rather than a block of quoted shell, which breaks as soon as anything re-quotes it. Pass a label to override the name: `./scripts/v0-personal/upgrade-here.sh 'Studio'`.
+
+To rebuild only the runtime:
+
+```sh
 ./scripts/v0-personal/manage.sh upgrade-runtime
 ```
 

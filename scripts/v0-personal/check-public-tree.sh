@@ -230,6 +230,7 @@ for raw_path in file_list:
         in {
             "scripts/v0-personal/manage.sh",
             "scripts/v0-personal/run-personal-notifier.sh",
+            "scripts/v0-personal/upgrade-here.sh",
         }
     )
     if is_production_path:

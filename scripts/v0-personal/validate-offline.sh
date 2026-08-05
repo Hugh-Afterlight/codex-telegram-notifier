@@ -21,6 +21,7 @@ public_tree_checker=scripts/v0-personal/check-public-tree.sh
 echo "Checking public shell syntax and source-tree safety…"
 /bin/sh -n "$wrapper"
 /bin/sh -n "$manager"
+/bin/sh -n "$script_dir/upgrade-here.sh"
 /bin/sh -n "$public_tree_checker"
 /bin/sh -n "$0"
 /bin/sh "$public_tree_checker"
@@ -915,6 +916,7 @@ Sources/TaskMonitorCore/Personal/PersonalTelegramClient.swift
 Sources/PersonalNotifierHelper/main.swift
 scripts/v0-personal/run-personal-notifier.sh
 scripts/v0-personal/manage.sh
+scripts/v0-personal/upgrade-here.sh
 '
 
 existing_production_files=
@@ -934,6 +936,7 @@ fi
 shell_boundary_files='
 scripts/v0-personal/run-personal-notifier.sh
 scripts/v0-personal/manage.sh
+scripts/v0-personal/upgrade-here.sh
 '
 if printf '%s\n' "$shell_boundary_files" \
     | /usr/bin/xargs /usr/bin/grep -En \
