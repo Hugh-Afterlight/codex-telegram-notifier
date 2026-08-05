@@ -53,13 +53,17 @@ public struct PersonalNotifier: Sendable {
     public static let maximumInputBytes = 256 * 1_024
     public static let fallbackProjectName = "无本地项目"
 
+    public static let maximumDeviceLabelBytes = 64
+
     private static let maximumIdentityBytes = 1_024
     private static let maximumProjectCharacters = 80
+    private static let maximumDeviceLabelCharacters = 24
 
     public init() {}
 
     public func makeAction(
         from input: Data,
+        deviceLabel: String? = nil,
         observedAt: Date = Date(),
         timeZone: TimeZone = .current
     ) -> PersonalNotificationAction? {
@@ -82,8 +86,13 @@ public struct PersonalNotifier: Sendable {
             roundID: round.identifier
         )
         let timestamp = Self.timestamp(observedAt, timeZone: timeZone)
+        // An unset or unsafe label degrades to the host name alone rather than
+        // sending anything the user did not explicitly choose.
+        let origin = [round.source.displayName, Self.safeDeviceLabel(deviceLabel)]
+            .compactMap { $0 }
+            .joined(separator: " ")
         let message = """
-        \(round.source.displayName) 本轮已结束
+        \(origin) 本轮已结束
 
         项目：\(projectName)
         时间：\(timestamp)
@@ -140,6 +149,27 @@ public struct PersonalNotifier: Sendable {
               trimmed.count <= maximumProjectCharacters,
               !trimmed.unicodeScalars.contains(where: { disallowed.contains($0) }) else {
             return fallbackProjectName
+        }
+
+        return trimmed
+    }
+
+    // The device label is chosen by the user at install time, never derived
+    // from the machine name: macOS defaults that name to "<real name>'s Mac",
+    // which must not reach Telegram.
+    static func safeDeviceLabel(_ candidate: String?) -> String? {
+        guard let candidate,
+              candidate.utf8.count <= maximumDeviceLabelBytes else {
+            return nil
+        }
+
+        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let disallowed = CharacterSet.controlCharacters.union(.newlines)
+
+        guard !trimmed.isEmpty,
+              trimmed.count <= maximumDeviceLabelCharacters,
+              !trimmed.unicodeScalars.contains(where: { disallowed.contains($0) }) else {
+            return nil
         }
 
         return trimmed

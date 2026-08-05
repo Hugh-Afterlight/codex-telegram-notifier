@@ -20,6 +20,8 @@ test_accepted_file=$install_state_root/test-accepted
 test_user_confirmed_visible_file=$install_state_root/test-user-confirmed-visible
 test_user_confirmed_visible_value='visible-after-result-unknown-v1'
 claude_hook_marker_file=$install_state_root/claude-hook-installed
+device_label_file=$install_state_root/device-label
+maximum_device_label_characters=24
 helper=$bin_root/codex-personal-notifier-helper
 wrapper=$bin_root/run-personal-notifier.sh
 source_wrapper=$script_dir/run-personal-notifier.sh
@@ -567,6 +569,51 @@ require_jq() {
         || die "/usr/bin/jq is required to edit ~/.claude/settings.json safely."
 }
 
+read_device_label() {
+    is_owned_file_with_mode "$device_label_file" 600 || return 1
+    /bin/cat "$device_label_file"
+}
+
+# The label is user-chosen and goes out with every notification, so it is
+# bounded and free of control characters before it is ever stored.
+set_device_label() {
+    [ "$#" -eq 1 ] || die "Usage: manage.sh set-device <label>"
+    label=$1
+    require_owned_state
+
+    carriage_return=$(printf '\r')
+    case $label in
+        ''|*'
+'*|*"$carriage_return"*|*'	'*)
+            die "The device label must be one line without tab characters."
+            ;;
+    esac
+    [ "$label" = "$(printf '%s' "$label" | /usr/bin/sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" ] \
+        || die "The device label must not start or end with whitespace."
+
+    label_characters=$(printf '%s' "$label" | /usr/bin/wc -m | /usr/bin/tr -d ' ')
+    [ "$label_characters" -le "$maximum_device_label_characters" ] \
+        || die "The device label must be at most $maximum_device_label_characters characters."
+
+    write_private_file "$device_label_file" "$label"
+    printf '%s\n' \
+        "device: $label" \
+        "next: notifications now read \"<host> $label 本轮已结束\""
+}
+
+clear_device_label() {
+    [ "$#" -eq 0 ] || die "Usage: manage.sh clear-device"
+    require_owned_state
+
+    if path_exists "$device_label_file"; then
+        is_owned_file_with_mode "$device_label_file" 600 \
+            || die "The device label file is unsafe or unowned."
+        /bin/rm -f "$device_label_file" \
+            || die "Could not remove the device label."
+    fi
+    printf '%s\n' "device: unset"
+}
+
 require_safe_claude_settings() {
     claude_root=${HOME}/.claude
     [ -d "$claude_root" ] && [ ! -L "$claude_root" ] \
@@ -814,6 +861,12 @@ check_status() {
                 ;;
         esac
         [ "$credential_state" = "configured" ] || overall=1
+        device_label=$(read_device_label || :)
+        if [ -n "$device_label" ]; then
+            printf '%s\n' "device: $device_label"
+        else
+            printf '%s\n' "device: unset"
+        fi
     else
         printf '%s\n' "runtime: modified-or-unowned" "credentials: unchecked"
         overall=1
@@ -996,6 +1049,12 @@ case $command_name in
     configure)
         configure "$@"
         ;;
+    set-device)
+        set_device_label "$@"
+        ;;
+    clear-device)
+        clear_device_label "$@"
+        ;;
     test)
         [ "$#" -eq 0 ] || die "Usage: manage.sh test"
         test_message
@@ -1039,6 +1098,6 @@ case $command_name in
         uninstall "$@"
         ;;
     *)
-        die "Usage: manage.sh plan|install-runtime|configure|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
+        die "Usage: manage.sh plan|install-runtime|configure|set-device <label>|clear-device|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
         ;;
 esac

@@ -76,9 +76,9 @@ do
         || { echo "An expected personal test suite did not run." >&2; exit 1; }
 done
 /usr/bin/grep -F \
-    'Test run with 26 tests in 3 suites passed' \
+    'Test run with 28 tests in 3 suites passed' \
     "$swift_test_log" > /dev/null \
-    || { echo "The runtime test summary was not exactly 26 tests / 3 suites passed." >&2; exit 1; }
+    || { echo "The runtime test summary was not exactly 28 tests / 3 suites passed." >&2; exit 1; }
 if /usr/bin/grep -Eiq 'Test .* (skipped|disabled)' "$swift_test_log"; then
     echo "A personal test was skipped or disabled." >&2
     exit 1
@@ -99,11 +99,11 @@ declared_suite_count=$(
         | /usr/bin/wc -l \
         | /usr/bin/tr -d ' '
 )
-[ "$declared_test_count" = 26 ] \
-    || { echo "Expected exactly 26 personal tests, found $declared_test_count." >&2; exit 1; }
+[ "$declared_test_count" = 28 ] \
+    || { echo "Expected exactly 28 personal tests, found $declared_test_count." >&2; exit 1; }
 [ "$declared_suite_count" = 3 ] \
     || { echo "Expected exactly 3 personal suites, found $declared_suite_count." >&2; exit 1; }
-printf '%s\n' "Personal test contract: 26 tests / 3 suites."
+printf '%s\n' "Personal test contract: 28 tests / 3 suites."
 
 echo "Building the personal Helper (release)…"
 swift build -c release --product codex-personal-notifier-helper
@@ -691,6 +691,46 @@ run_manage "$purge_home" uninstall --purge --confirm-purge
     || { echo "Purge retained the owned Hook." >&2; exit 1; }
 [ ! -e "$purge_root" ] \
     || { echo "Purge retained the owned support root." >&2; exit 1; }
+
+echo "Checking fake-HOME device-label boundaries…"
+device_home=$validation_root/device-home
+install_fake_runtime "$device_home"
+device_label_file="$device_home/Library/Application Support/Codex Telegram Notifier/v0-personal/install-state/device-label"
+
+[ ! -e "$device_label_file" ] \
+    || { echo "A fresh install already carried a device label." >&2; exit 1; }
+run_manage "$device_home" check 2>&1 | /usr/bin/grep -Fx 'device: unset' > /dev/null \
+    || { echo "check did not report an unset device label." >&2; exit 1; }
+
+run_manage "$device_home" set-device 'Mac mini' > /dev/null
+[ "$(/bin/cat "$device_label_file")" = 'Mac mini' ] \
+    || { echo "The stored device label did not match the requested value." >&2; exit 1; }
+[ "$(/usr/bin/stat -f '%Lp' "$device_label_file")" = 600 ] \
+    || { echo "The device label file mode was not 0600." >&2; exit 1; }
+run_manage "$device_home" check 2>&1 | /usr/bin/grep -Fx 'device: Mac mini' > /dev/null \
+    || { echo "check did not report the stored device label." >&2; exit 1; }
+
+for unsafe_label in '' '   ' 'a-label-that-is-far-too-long-for-one-line'; do
+    if run_manage "$device_home" set-device "$unsafe_label" > /dev/null 2>&1; then
+        echo "set-device accepted an unsafe label." >&2
+        exit 1
+    fi
+done
+[ "$(/bin/cat "$device_label_file")" = 'Mac mini' ] \
+    || { echo "A refused label still replaced the stored device label." >&2; exit 1; }
+
+printf '%s' 'Mac
+mini' > "$validation_root/newline-label"
+if run_manage "$device_home" set-device "$(/bin/cat "$validation_root/newline-label")" \
+    > /dev/null 2>&1; then
+    echo "set-device accepted a multi-line label." >&2
+    exit 1
+fi
+
+run_manage "$device_home" clear-device > /dev/null
+[ ! -e "$device_label_file" ] \
+    || { echo "clear-device retained the device label." >&2; exit 1; }
+run_manage "$device_home" uninstall --purge --confirm-purge > /dev/null
 
 echo "Checking fake-HOME Claude Code settings-merge boundaries…"
 claude_home=$validation_root/claude-home

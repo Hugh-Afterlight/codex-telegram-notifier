@@ -84,6 +84,77 @@ struct PersonalNotifierTests {
         #expect(!action.message.contains("auto"))
     }
 
+    @Test("A device label names the machine without changing anything else")
+    func deviceLabelNamesTheMachine() throws {
+        let codex = try #require(PersonalNotifier().makeAction(
+            from: try stopData(),
+            deviceLabel: "MacBook",
+            observedAt: fixedDate,
+            timeZone: utc
+        ))
+        let claudeCode = try #require(PersonalNotifier().makeAction(
+            from: try claudeCodeStopData(),
+            deviceLabel: "Mac mini",
+            observedAt: fixedDate,
+            timeZone: utc
+        ))
+        let unlabelled = try #require(PersonalNotifier().makeAction(
+            from: try stopData(),
+            observedAt: fixedDate,
+            timeZone: utc
+        ))
+
+        #expect(codex.message == """
+        Codex MacBook 本轮已结束
+
+        项目：Fictional Project
+        时间：2024-07-23 11:04:05
+        """)
+        #expect(claudeCode.message == """
+        Claude Code Mac mini 本轮已结束
+
+        项目：Fictional Project
+        时间：2024-07-23 11:04:05
+        """)
+        #expect(unlabelled.message.hasPrefix("Codex 本轮已结束"))
+        #expect(codex.attemptKey == unlabelled.attemptKey)
+    }
+
+    @Test("An unsafe device label degrades to the host name alone")
+    func unsafeDeviceLabelsAreDropped() throws {
+        let notifier = PersonalNotifier()
+        let rejected = [
+            "",
+            "   ",
+            "Mac\nmini",
+            "Mac\u{0007}mini",
+            String(repeating: "a", count: 25),
+            String(repeating: "字", count: 22)
+        ]
+
+        for label in rejected {
+            let action = try #require(notifier.makeAction(
+                from: try stopData(),
+                deviceLabel: label,
+                observedAt: fixedDate,
+                timeZone: utc
+            ))
+            #expect(action.message.hasPrefix("Codex 本轮已结束"))
+        }
+
+        // Surrounding whitespace is normalised rather than rejected, matching
+        // how the project display name is derived.
+        for padded in [" MacBook", "MacBook ", "  MacBook  "] {
+            let action = try #require(notifier.makeAction(
+                from: try stopData(),
+                deviceLabel: padded,
+                observedAt: fixedDate,
+                timeZone: utc
+            ))
+            #expect(action.message.hasPrefix("Codex MacBook 本轮已结束"))
+        }
+    }
+
     @Test("One round identifier claims separate markers per host")
     func hostsKeepSeparateAttemptNamespaces() throws {
         let notifier = PersonalNotifier()

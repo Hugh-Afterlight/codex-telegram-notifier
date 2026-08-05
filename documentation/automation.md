@@ -89,7 +89,7 @@ followed by one newline and exit status `0`. This is the only Hook-visible outpu
 
 The Telegram message contains only:
 
-- fixed status `Codex 本轮已结束` or `Claude Code 本轮已结束`;
+- fixed status `Codex 本轮已结束` or `Claude Code 本轮已结束`, optionally naming the machine with the user-chosen device label;
 - safe project display name or `无本地项目`;
 - local time.
 

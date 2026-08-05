@@ -6,7 +6,7 @@
 ./scripts/v0-personal/validate-offline.sh
 ```
 
-The repository contains 26 Swift tests in 3 suites. The validation script also runs shell and fake-HOME integration checks. It uses test doubles and temporary directories; it must not access real Telegram, real Keychain items, the real Codex Hook, or the real `~/.claude/settings.json`.
+The repository contains 28 Swift tests in 3 suites. The validation script also runs shell and fake-HOME integration checks. It uses test doubles and temporary directories; it must not access real Telegram, real Keychain items, the real Codex Hook, or the real `~/.claude/settings.json`.
 
 There is no CI workflow in this source archive. These checks are the required local release gate, but they do not currently gate merges to `main` automatically.
 
@@ -18,6 +18,8 @@ There is no CI workflow in this source archive. These checks are the required lo
 | Round identity | Length-separated `session_id + turn_id` is stable; different turns cannot collide through simple concatenation | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
 | Host resolution | A Codex `turn_id` and a Claude Code `prompt_id` produce the matching fixed message; one identical round identifier claims separate markers per host | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
 | Absent continuation flag | A missing `stop_hook_active` is a normal round for both hosts rather than a silent stop | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
+| Device label | A set label names the machine in the first line and leaves the attempt key unchanged; empty, padded-only, multi-line, control-character, and over-length labels degrade to the host name alone | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
+| Device label storage | `set-device` stores a private 0600 label, refuses unsafe values without replacing a stored one, `check` reports it, and `clear-device` removes it | `validate-offline.sh`; `manage.sh` | Existing fake-HOME integration |
 | Unsupported input | Malformed, incomplete, oversized, non-Stop, and `stop_hook_active = true` input must produce no action | `PersonalNotifierTests.swift`; direct Helper checks in `validate-offline.sh` | Existing unit and integration |
 | Project privacy | Full or unsafe paths must not enter the message; unsafe input becomes fallback | `PersonalNotifierTests.swift`; `PersonalNotifier.swift` | Existing automated unit |
 | Anonymous marker | Marker contains no raw identity/message/path and uses private schema and permissions | `PersonalNotifierTests.swift`; `PersonalAttemptLedger.swift` | Existing automated unit |

@@ -66,7 +66,7 @@ private func readCredentialValue() throws -> String {
     return value
 }
 
-private func attemptsDirectory() throws -> URL {
+private func personalStateDirectory() throws -> URL {
     guard let home = ProcessInfo.processInfo.environment["HOME"],
           home.hasPrefix("/"),
           !home.contains("\n"),
@@ -79,7 +79,30 @@ private func attemptsDirectory() throws -> URL {
         .appendingPathComponent("Application Support", isDirectory: true)
         .appendingPathComponent("Codex Telegram Notifier", isDirectory: true)
         .appendingPathComponent("v0-personal", isDirectory: true)
+}
+
+private func attemptsDirectory() throws -> URL {
+    try personalStateDirectory()
         .appendingPathComponent("attempts", isDirectory: true)
+}
+
+// A missing, oversized or unreadable label is not an error: the notification
+// simply falls back to naming the host only.
+private func deviceLabel() -> String? {
+    guard let file = try? personalStateDirectory()
+        .appendingPathComponent("install-state", isDirectory: true)
+        .appendingPathComponent("device-label"),
+        let handle = try? FileHandle(forReadingFrom: file) else {
+        return nil
+    }
+    defer { try? handle.close() }
+
+    guard let data = try? handle.read(
+        upToCount: PersonalNotifier.maximumDeviceLabelBytes + 1
+    ) else {
+        return nil
+    }
+    return String(data: data, encoding: .utf8)
 }
 
 private func runHook() {
@@ -91,7 +114,10 @@ private func runHook() {
         let input = try readBoundedStandardInput(
             maximumBytes: PersonalNotifier.maximumInputBytes
         )
-        if let action = PersonalNotifier().makeAction(from: input) {
+        if let action = PersonalNotifier().makeAction(
+            from: input,
+            deviceLabel: deviceLabel()
+        ) {
             let runner = PersonalNotificationRunner(
                 ledger: PersonalAttemptLedger(directory: try attemptsDirectory()),
                 credentialSource: PersonalKeychainStore(),

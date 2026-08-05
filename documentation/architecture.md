@@ -36,7 +36,7 @@ There are no third-party Swift package dependencies.
 | `manage.sh` | Preflight, build/install, one-time credential import, test gate, per-host Hook creation and removal, status, uninstall | It does not read secret values into shell variables, call Telegram directly, or edit Codex private trust state. It edits `~/.claude/settings.json` only through a backed-up, verified merge. |
 | `run-personal-notifier.sh` | Pass Hook stdin to the Helper within a bounded watchdog and return one neutral `{}` | It does not read Keychain, send network requests, or expose Helper output. |
 | `PersonalNotifierHelper` | Dispatch Hook and management modes; keep outputs bounded | Hook mode does not log input, paths, credentials, errors, or provider responses. |
-| `PersonalNotifier` | Decode the minimal Stop contract, resolve the host from the round field, validate identity, derive the anonymous key and fixed message | It does not decode prompt, answer, session-record, or tool fields. |
+| `PersonalNotifier` | Decode the minimal Stop contract, resolve the host from the round field, validate identity and the optional device label, derive the anonymous key and fixed message | It does not decode prompt, answer, session-record, or tool fields, and never derives the device label from the machine name. |
 | `PersonalAttemptLedger` | Atomically claim one marker per anonymous round key | It does not store raw `session_id`, the raw round identifier, project path, or message. |
 | `PersonalKeychainStore` | Access two fixed Generic Password accounts without authentication UI in Hook mode | It does not use plaintext files or broad Keychain searches. |
 | `PersonalTelegramClient` | Make one bounded HTTPS request and classify the safe result | It does not retry, follow redirects, cache, or log the credential-bearing URL/body. |
@@ -104,6 +104,7 @@ Any validation, storage, Keychain, Helper, or network failure collapses to a sil
 | The fixed Keychain service preserves compatibility with the installed personal runtime | `PersonalKeychainStore.swift` | Renaming it would require an explicit credential migration. |
 | Caller and root provenance are not authenticated in the Helper | `PersonalNotifier.swift`; `PersonalNotifierHelper/main.swift` | Another same-user process that can invoke the Helper with valid JSON can start an attempt. |
 | Project-name filtering is structural only | `PersonalNotifier.swift` | A bounded but semantically sensitive directory name could be sent to Telegram. |
+| The device label is explicit, never inferred | `PersonalNotifier.swift`; `manage.sh` | Multi-machine setups need one extra command per machine, in exchange for never sending a macOS default name containing the user's real name. |
 | The claim occurs before credential and network checks | `PersonalNotifier.swift`; `PersonalAttemptLedger.swift` | A missing credential, crash, rejection, or ambiguous result consumes the round without retry. |
 | Attempt markers have no pruning policy | `PersonalAttemptLedger.swift`; `manage.sh` | Markers accumulate until explicit purge. |
 | Automatic delivery results are not persisted | `PersonalNotifierHelper/main.swift`; `PersonalAttemptLedger.swift` | Local status cannot report whether an earlier automatic request was accepted, rejected, or ambiguous. |
