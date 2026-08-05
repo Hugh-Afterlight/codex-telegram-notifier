@@ -251,7 +251,7 @@ build_release_helper() {
 
 install_runtime() {
     path_exists "$support_root" \
-        && die "The product support directory already exists; refusing to merge or overwrite."
+        && die "The product support directory already exists; use manage.sh upgrade-runtime to rebuild it in place."
     path_exists "$codex_hook_file" \
         && die "~/.codex/hooks.json already exists; refusing to merge or overwrite."
     [ -f "$source_wrapper" ] && [ ! -L "$source_wrapper" ] \
@@ -300,6 +300,110 @@ install_runtime() {
     install_ok=true
     trap - 0 1 2 15
     printf '%s\n' "runtime: installed"
+}
+
+# Rebuilds and replaces only the two owned executables. Credentials, the
+# device label, attempt markers, test evidence and both Hooks are untouched,
+# so no restart and no renewed Codex trust are needed afterwards.
+upgrade_runtime() {
+    [ "$#" -eq 0 ] || die "Usage: manage.sh upgrade-runtime"
+    require_owned_state
+    is_owned_directory_with_mode "$bin_root" 700 \
+        || die "The runtime directory is missing, unsafe or unowned."
+    is_owned_directory_with_mode "$attempts_root" 700 \
+        || die "The anonymous-attempt directory is missing, unsafe or unowned."
+    [ -f "$source_wrapper" ] && [ ! -L "$source_wrapper" ] \
+        || die "The source wrapper is missing or unsafe."
+
+    # A drifted runtime is reported, not refused: the upgrade overwrites both
+    # executables with a fresh build, which is the repair.
+    previous_state=intact
+    file_matches_state "$helper" "$helper_hash_file" 700 || previous_state=drifted
+    file_matches_state "$wrapper" "$wrapper_hash_file" 700 || previous_state=drifted
+
+    source_helper=$(build_release_helper) \
+        || die "The release Helper build failed or its output was unsafe."
+
+    staged_helper=$bin_root/.upgrade-helper.$$
+    staged_wrapper=$bin_root/.upgrade-wrapper.$$
+    saved_helper=$bin_root/.previous-helper.$$
+    saved_wrapper=$bin_root/.previous-wrapper.$$
+    for staging_path in \
+        "$staged_helper" "$staged_wrapper" "$saved_helper" "$saved_wrapper"
+    do
+        path_exists "$staging_path" \
+            && die "A temporary runtime path already exists."
+    done
+
+    upgrade_committed=false
+    cleanup_upgrade() {
+        if [ "$upgrade_committed" != true ]; then
+            if [ -f "$saved_helper" ] && [ ! -L "$saved_helper" ]; then
+                /bin/mv -f "$saved_helper" "$helper" 2> /dev/null || :
+            fi
+            if [ -f "$saved_wrapper" ] && [ ! -L "$saved_wrapper" ]; then
+                /bin/mv -f "$saved_wrapper" "$wrapper" 2> /dev/null || :
+            fi
+        fi
+
+        for leftover in \
+            "$staged_helper" "$staged_wrapper" "$saved_helper" "$saved_wrapper"
+        do
+            if [ -f "$leftover" ] && [ ! -L "$leftover" ]; then
+                /bin/rm -f "$leftover"
+            fi
+        done
+    }
+    trap cleanup_upgrade 0 1 2 15
+
+    # Everything that can fail without touching the installation happens first.
+    /bin/cp "$source_helper" "$staged_helper" \
+        || die "Could not stage the rebuilt Helper."
+    /bin/cp "$source_wrapper" "$staged_wrapper" \
+        || die "Could not stage the wrapper."
+    /bin/chmod 700 "$staged_helper" "$staged_wrapper" \
+        || die "Could not protect the staged runtime."
+    staged_helper_hash=$(sha256_file "$staged_helper") \
+        || die "Could not hash the staged Helper."
+    staged_wrapper_hash=$(sha256_file "$staged_wrapper") \
+        || die "Could not hash the staged wrapper."
+
+    if path_exists "$helper"; then
+        /bin/mv -f "$helper" "$saved_helper" \
+            || die "Could not set the previous Helper aside."
+    fi
+    /bin/mv -f "$staged_helper" "$helper" \
+        || die "Could not install the rebuilt Helper."
+    if path_exists "$wrapper"; then
+        /bin/mv -f "$wrapper" "$saved_wrapper" \
+            || die "Could not set the previous wrapper aside."
+    fi
+    /bin/mv -f "$staged_wrapper" "$wrapper" \
+        || die "Could not install the wrapper."
+
+    [ "$(sha256_file "$helper" || :)" = "$staged_helper_hash" ] \
+        && [ "$(sha256_file "$wrapper" || :)" = "$staged_wrapper_hash" ] \
+        || die "The installed runtime changed during the upgrade."
+
+    upgrade_committed=true
+    # If either hash write fails the executables are new but their recorded
+    # state is stale; re-running upgrade-runtime repairs exactly that.
+    write_private_file "$helper_hash_file" "$staged_helper_hash"
+    write_private_file "$wrapper_hash_file" "$staged_wrapper_hash"
+    write_private_file "$install_state_root/upgraded-at-utc" \
+        "$(/bin/date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    trap - 0 1 2 15
+    cleanup_upgrade
+
+    device_label=$(read_device_label || :)
+    printf '%s\n' \
+        "runtime: upgraded" \
+        "previous-runtime: $previous_state" \
+        "credentials: retained" \
+        "device: ${device_label:-unset}" \
+        "anonymous-attempts: retained" \
+        "hooks: unchanged" \
+        "next: no restart and no renewed Codex trust are needed"
 }
 
 validate_reference() {
@@ -1046,6 +1150,9 @@ case $command_name in
         [ "$#" -eq 0 ] || die "Usage: manage.sh install-runtime"
         install_runtime
         ;;
+    upgrade-runtime)
+        upgrade_runtime "$@"
+        ;;
     configure)
         configure "$@"
         ;;
@@ -1098,6 +1205,6 @@ case $command_name in
         uninstall "$@"
         ;;
     *)
-        die "Usage: manage.sh plan|install-runtime|configure|set-device <label>|clear-device|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
+        die "Usage: manage.sh plan|install-runtime|upgrade-runtime|configure|set-device <label>|clear-device|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
         ;;
 esac

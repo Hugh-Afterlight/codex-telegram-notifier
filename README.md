@@ -184,6 +184,21 @@ hook-claude: installed
 
 没设标识时 `device:` 显示 `unset`。只装了一个宿主时，另一个会显示 `missing`，这是正常的；两个都 `missing` 时 `check` 返回非零。这些类别只确认自有本地文件和凭据格式，不确认 Codex 信任状态，也不能证明 Telegram 已经送达。
 
+### 更新到新版本
+
+拉取新代码后，用原地升级重建运行时，不需要删任何目录：
+
+```sh
+git pull
+./scripts/v0-personal/manage.sh upgrade-runtime
+```
+
+它只替换 Helper 和 wrapper 这两个自有可执行文件，并重新记录哈希。凭据、设备标识、去重记录、测试凭证和两个宿主的 Hook 全部保留，**不需要重启，也不需要在 Codex 里重新信任**——Hook 指向的 wrapper 路径没有变化。
+
+构建失败或任何一步出错时，原来的运行时会被原样恢复，不会留下半新半旧的状态。如果之前的运行时已经被改动过，升级会照常进行并报告 `previous-runtime: drifted`——用一份全新构建覆盖掉，正是修复方式。
+
+只有 Hook 本身的写法发生变化时（比如超时秒数改了），才需要重新安装 Hook；`upgrade-runtime` 不碰 Hook。
+
 ### 卸载
 
 只移除 Claude Code 那一条 Hook，保留运行时和 Codex Hook：
@@ -422,6 +437,21 @@ hook-claude: installed
 ```
 
 `device:` reads `unset` when no label is set. With only one host installed the other reads `missing`, which is expected; `check` returns non-zero only when both are `missing`. These categories confirm owned local files and credential shape. They do not confirm Codex trust state or prove Telegram delivery.
+
+### Update to a New Version
+
+After pulling new code, rebuild the runtime in place; no directory has to be deleted:
+
+```sh
+git pull
+./scripts/v0-personal/manage.sh upgrade-runtime
+```
+
+It replaces only the two owned executables and re-records their hashes. Credentials, the device label, attempt markers, test evidence and both hosts' Hooks are all retained, and **no restart and no renewed Codex trust are needed** — the Hooks call the same wrapper path as before.
+
+If the build fails, or any step goes wrong, the previous runtime is restored exactly as it was; a half-upgraded state is never left behind. If the installed runtime had already drifted, the upgrade proceeds and reports `previous-runtime: drifted` — overwriting it with a fresh build is the repair.
+
+Only a change to the Hook contract itself (a different timeout, for example) requires reinstalling the Hook; `upgrade-runtime` never touches it.
 
 ### Uninstall
 

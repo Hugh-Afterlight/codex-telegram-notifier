@@ -33,7 +33,7 @@ There are no third-party Swift package dependencies.
 
 | Component | Responsibility | Forbidden responsibility |
 | --- | --- | --- |
-| `manage.sh` | Preflight, build/install, one-time credential import, test gate, per-host Hook creation and removal, status, uninstall | It does not read secret values into shell variables, call Telegram directly, or edit Codex private trust state. It edits `~/.claude/settings.json` only through a backed-up, verified merge. |
+| `manage.sh` | Preflight, build/install, in-place runtime upgrade, one-time credential import, test gate, per-host Hook creation and removal, status, uninstall | It does not read secret values into shell variables, call Telegram directly, or edit Codex private trust state. It edits `~/.claude/settings.json` only through a backed-up, verified merge. |
 | `run-personal-notifier.sh` | Pass Hook stdin to the Helper within a bounded watchdog and return one neutral `{}` | It does not read Keychain, send network requests, or expose Helper output. |
 | `PersonalNotifierHelper` | Dispatch Hook and management modes; keep outputs bounded | Hook mode does not log input, paths, credentials, errors, or provider responses. |
 | `PersonalNotifier` | Decode the minimal Stop contract, resolve the host from the round field, validate identity and the optional device label, derive the anonymous key and fixed message | It does not decode prompt, answer, session-record, or tool fields, and never derives the device label from the machine name. |

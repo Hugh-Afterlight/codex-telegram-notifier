@@ -62,7 +62,27 @@ An API `accepted` category and a user-visible observation remain different facts
 
 **Trust boundaries:** host → wrapper → Helper → local state/Keychain → Telegram.
 
-## 4. Default Uninstall and Explicit Purge
+## 4. In-Place Runtime Upgrade
+
+**Actor:** current local Mac user
+
+**Preconditions:** an owned installation exists; the repository holds the new source
+
+**Success outcome:** both owned executables are rebuilt and re-recorded; every other piece of installed state survives
+
+| Step | Action and crossing | Authorization or integrity check | Deny/failure behavior | Side effect |
+| --- | --- | --- | --- | --- |
+| 1 | User runs `upgrade-runtime` | Support, state, install-state, runtime and attempts directories must be owned with their expected modes | Stops before building | None |
+| 2 | Manager records whether the installed runtime still matches its hashes | Informational only; drift is repaired, not refused | None | None |
+| 3 | Release Helper is rebuilt and staged inside the runtime directory | Build must succeed and produce a regular executable | Stops with the installation untouched | Two private staged files |
+| 4 | Staged files replace the installed executables | Previous files are moved aside first; installed hashes must match the staged ones | Any failure restores the previous executables | Executables replaced |
+| 5 | New hashes are recorded | Private `0600` install-state writes | A failed write leaves new executables with stale hashes; re-running the upgrade repairs exactly that | Updated ownership state |
+
+**Trust boundaries:** user shell → manager; manager → owned runtime files.
+
+Credentials, the device label, attempt markers, test evidence, and both hosts' Hooks are outside this flow and are never touched. Because the Hook command still names the same wrapper path, no restart and no renewed Codex trust are required.
+
+## 5. Default Uninstall and Explicit Purge
 
 **Actor:** current local Mac user
 

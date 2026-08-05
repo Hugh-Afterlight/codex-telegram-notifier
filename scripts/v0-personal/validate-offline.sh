@@ -692,6 +692,81 @@ run_manage "$purge_home" uninstall --purge --confirm-purge
 [ ! -e "$purge_root" ] \
     || { echo "Purge retained the owned support root." >&2; exit 1; }
 
+echo "Checking fake-HOME in-place runtime upgrade…"
+upgrade_home=$validation_root/upgrade-home
+install_fake_runtime "$upgrade_home"
+configure_and_test_fake_runtime "$upgrade_home"
+run_manage "$upgrade_home" set-device 'Mac mini' > /dev/null
+
+upgrade_root="$upgrade_home/Library/Application Support/Codex Telegram Notifier"
+upgrade_helper=$upgrade_root/bin/codex-personal-notifier-helper
+upgrade_state=$upgrade_root/v0-personal/install-state
+upgrade_attempts=$upgrade_root/v0-personal/attempts
+printf '%s\n' anonymous > "$upgrade_attempts/fictional-marker"
+/bin/chmod 600 "$upgrade_attempts/fictional-marker"
+before_helper_hash=$(/usr/bin/shasum -a 256 "$upgrade_helper" | /usr/bin/awk '{print $1}')
+
+# A changed source build must actually reach the installed executable.
+printf '%s\n' '# fictional upgrade marker' >> "$fake_source_helper"
+
+upgrade_output=$(run_manage "$upgrade_home" upgrade-runtime)
+printf '%s\n' "$upgrade_output" | /usr/bin/grep -Fx 'runtime: upgraded' > /dev/null \
+    || { echo "upgrade-runtime did not report an upgrade." >&2; exit 1; }
+printf '%s\n' "$upgrade_output" | /usr/bin/grep -Fx 'previous-runtime: intact' > /dev/null \
+    || { echo "upgrade-runtime misreported an intact previous runtime." >&2; exit 1; }
+printf '%s\n' "$upgrade_output" | /usr/bin/grep -Fx 'device: Mac mini' > /dev/null \
+    || { echo "upgrade-runtime did not retain the device label." >&2; exit 1; }
+
+after_helper_hash=$(/usr/bin/shasum -a 256 "$upgrade_helper" | /usr/bin/awk '{print $1}')
+[ "$before_helper_hash" != "$after_helper_hash" ] \
+    || { echo "upgrade-runtime left the previous Helper installed." >&2; exit 1; }
+[ "$(/usr/bin/stat -f '%Lp' "$upgrade_helper")" = 700 ] \
+    || { echo "The upgraded Helper mode was not 0700." >&2; exit 1; }
+[ -f "$upgrade_state/test-accepted" ] \
+    || { echo "upgrade-runtime discarded the Telegram test evidence." >&2; exit 1; }
+[ -f "$upgrade_state/device-label" ] \
+    || { echo "upgrade-runtime discarded the device label." >&2; exit 1; }
+[ -f "$upgrade_attempts/fictional-marker" ] \
+    || { echo "upgrade-runtime discarded anonymous attempts." >&2; exit 1; }
+[ -f "$upgrade_home/.codex/hooks.json" ] \
+    || { echo "upgrade-runtime removed the installed Codex Hook." >&2; exit 1; }
+[ -f "$upgrade_root/v0-personal/fake-credential-flags/bot-token" ] \
+    || { echo "upgrade-runtime discarded retained credentials." >&2; exit 1; }
+/usr/bin/find "$upgrade_root/bin" -name '.upgrade-*' -o -name '.previous-*' \
+    | /usr/bin/grep . > /dev/null \
+    && { echo "upgrade-runtime left staging files behind." >&2; exit 1; }
+run_manage "$upgrade_home" check | /usr/bin/grep -Fx 'runtime: installed' > /dev/null \
+    || { echo "check did not accept the upgraded runtime." >&2; exit 1; }
+
+# A drifted runtime is repaired rather than refused.
+printf '%s\n' 'drift' >> "$upgrade_helper"
+drift_output=$(run_manage "$upgrade_home" upgrade-runtime)
+printf '%s\n' "$drift_output" | /usr/bin/grep -Fx 'previous-runtime: drifted' > /dev/null \
+    || { echo "upgrade-runtime did not report a drifted previous runtime." >&2; exit 1; }
+run_manage "$upgrade_home" check | /usr/bin/grep -Fx 'runtime: installed' > /dev/null \
+    || { echo "upgrade-runtime did not repair a drifted runtime." >&2; exit 1; }
+
+# A failing build must leave the working runtime exactly as it was.
+intact_helper_hash=$(/usr/bin/shasum -a 256 "$upgrade_helper" | /usr/bin/awk '{print $1}')
+/bin/mv "$fake_swift" "$fake_swift.disabled"
+{
+    printf '%s\n' '#!/bin/sh'
+    printf '%s\n' 'exit 1'
+} > "$fake_swift"
+/bin/chmod 700 "$fake_swift"
+if run_manage "$upgrade_home" upgrade-runtime > /dev/null 2>&1; then
+    echo "upgrade-runtime succeeded despite a failing build." >&2
+    exit 1
+fi
+/bin/mv -f "$fake_swift.disabled" "$fake_swift"
+[ "$(/usr/bin/shasum -a 256 "$upgrade_helper" | /usr/bin/awk '{print $1}')" \
+    = "$intact_helper_hash" ] \
+    || { echo "A failed upgrade replaced the installed Helper." >&2; exit 1; }
+run_manage "$upgrade_home" check | /usr/bin/grep -Fx 'runtime: installed' > /dev/null \
+    || { echo "A failed upgrade left the runtime inconsistent." >&2; exit 1; }
+
+run_manage "$upgrade_home" uninstall --purge --confirm-purge > /dev/null
+
 echo "Checking fake-HOME device-label boundaries…"
 device_home=$validation_root/device-home
 install_fake_runtime "$device_home"
