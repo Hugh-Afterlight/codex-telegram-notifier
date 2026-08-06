@@ -35,7 +35,7 @@ Codex Telegram Notifier
 - Telegram 消息只发送固定状态、安全项目名或兜底，以及时间；不发送提示词、回答、结果摘要、日志或本机完整路径。
 - Hook 始终中性、快速返回；发送失败不能影响宿主。
 - 凭据不进入仓库、fixture、日志、命令参数或 Hook 事件文件。
-- 当前只保证这台 Mac、当前验证过的 Codex 与 Claude Code 工作流，以及用户自己的 Telegram Bot。
+- 当前只保证作者自己的两台 Mac、当前验证过的 Codex 与 Claude Code 工作流，以及用户自己的 Telegram Bot。
 - 公共仓库只保留完成个人版所需的源码、自动测试、安装方法和审阅文档；排除编译缓存、真实运行记录、历史探针和冻结的公开产品原型。
 
 ### Will Not Do

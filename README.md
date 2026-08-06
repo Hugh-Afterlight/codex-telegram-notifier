@@ -4,7 +4,7 @@
 
 ## 中文
 
-这是一个面向单台个人 Mac、仅提供源码的完成提醒器，同时支持 Codex 和 Claude Code。当用户发起的、受支持的根轮次到达 `Stop` 后，它会尝试发送一次简短的 Telegram 通知：
+这是一个仅提供源码的个人完成提醒器，同时支持 Codex 和 Claude Code，可以装在多台自己的 Mac 上。当用户发起的、受支持的根轮次到达 `Stop` 后，它会尝试发送一次简短的 Telegram 通知：
 
 ```text
 Codex 本轮已结束
@@ -43,7 +43,7 @@ Claude Code Mac mini 本轮已结束
 | 组件 | 实测值 |
 | --- | --- |
 | macOS | 26.5.2（`25F84`） |
-| 硬件 | Apple Silicon（`arm64`） |
+| 硬件 | Apple Silicon（`arm64`）；已在 MacBook Air (M1) 和 Mac mini 两台上实测 |
 | Codex 兼容性基线 | Desktop 26.730.61639（内置核心 0.147.0-alpha.1.2）；早前验证过 Desktop 0.145.0-alpha.30 |
 | Claude Code 兼容性基线 | 桌面 App，`Stop` Hook 载荷含 `prompt_id` |
 | Swift | 6.3.3 |
@@ -258,6 +258,21 @@ git pull
 - [产品简述](BRIEF.md)
 - [个人版 PRD](iterations/v0-personal/PRD.md)
 
+### 别人想装的话
+
+本仓库是源码归档，不是发行版。它可以照着装，但请先看清楚这些**硬性前提**——缺任何一条都装不起来：
+
+| 前提 | 说明 |
+| --- | --- |
+| macOS + Apple Silicon | 只在上表两台机器上实测过，Intel、Windows、Linux 均未验证 |
+| Xcode Command Line Tools + Swift 6 | 需要本地从源码构建，没有预编译二进制，也没有签名或公证 |
+| **1Password CLI（`op`）** | **硬依赖，没有替代路径。** `configure` 只接受 `op://` 引用，这是刻意的：秘密不进命令行参数、不进文件、不进日志。没有 1Password 就无法完成配置 |
+| 自己的 Telegram Bot | 需要自己找 BotFather 建 bot，并拿到聊天目标 ID |
+
+安装是一套需要逐条审查的手动流程（预检 → 装运行时 → 导入凭据 → 测试 → 装钩子 → 在宿主里信任）。这不是「下载即用」的产品，作者也不为其他人的机器提供支持承诺。
+
+仓库名保留了 `Codex Telegram Notifier` 这个最初的名字。Keychain 项名、Application Support 目录名都基于它，改名会让已有安装找不到凭据，因此刻意不改。
+
 ### 许可证
 
 本项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。
@@ -266,7 +281,7 @@ git pull
 
 ## English
 
-This is a small, source-only completion reminder for one personal Mac, supporting both Codex and Claude Code. After a supported user-started root turn reaches `Stop`, it tries once to send a short Telegram message:
+This is a small, source-only personal completion reminder supporting both Codex and Claude Code, installable on several Macs of your own. After a supported user-started root turn reaches `Stop`, it tries once to send a short Telegram message:
 
 ```text
 Codex 本轮已结束
@@ -305,7 +320,7 @@ Only the following environment has been tested:
 | Component | Tested value |
 | --- | --- |
 | macOS | 26.5.2 (`25F84`) |
-| Hardware | Apple Silicon (`arm64`) |
+| Hardware | Apple Silicon (`arm64`); verified on both a MacBook Air (M1) and a Mac mini |
 | Codex compatibility baseline | Desktop 26.730.61639 (bundled core 0.147.0-alpha.1.2); previously verified on Desktop 0.145.0-alpha.30 |
 | Claude Code compatibility baseline | Desktop app, `Stop` Hook payload carrying `prompt_id` |
 | Swift | 6.3.3 |
@@ -519,6 +534,21 @@ Both paths verify ownership, file type, mode, and recorded hashes before removal
 - [Hook automation](documentation/automation.md)
 - [Product brief](BRIEF.md)
 - [Personal iteration PRD](iterations/v0-personal/PRD.md)
+
+### If Someone Else Wants to Run It
+
+This repository is a source archive, not a release. It can be followed, but these are **hard prerequisites** — miss any one and the install cannot complete:
+
+| Prerequisite | Note |
+| --- | --- |
+| macOS on Apple Silicon | Verified only on the two machines in the table above. Intel, Windows and Linux are unverified |
+| Xcode Command Line Tools + Swift 6 | Everything is built locally from source; there is no prebuilt, signed or notarized binary |
+| **1Password CLI (`op`)** | **A hard dependency with no alternative path.** `configure` accepts only `op://` references, deliberately: secrets never become command arguments, files or log lines. Without 1Password the configuration step cannot be completed |
+| Your own Telegram Bot | Create it with BotFather yourself and obtain your chat target |
+
+Installation is a manual, review-each-step procedure (preflight, runtime, credentials, test, Hook, trust in the host). It is not a download-and-run product, and the author offers no support commitment for anyone else's machine.
+
+The repository keeps its original `Codex Telegram Notifier` name. The Keychain item names and the Application Support directory derive from it, so renaming would strand existing installations; it is left alone on purpose.
 
 ### License
 

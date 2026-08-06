@@ -536,8 +536,20 @@ confirm_test_visible() {
         || die "Usage: manage.sh confirm-test-visible --after-result-unknown --confirm-exact-test-message-visible"
     require_runtime
 
+    # This evidence only means anything before any Hook is live, so both hosts
+    # are checked; otherwise an already-notifying install could be used to
+    # justify itself after the fact.
     path_exists "$codex_hook_file" \
         && die "~/.codex/hooks.json already exists; confirmation was not recorded."
+    if [ -x /usr/bin/jq ] && [ -f "$claude_hook_file" ] && [ ! -L "$claude_hook_file" ]; then
+        case $(claude_hook_occurrences || :) in
+            ''|0)
+                ;;
+            *)
+                die "The Claude Code Hook is already installed; confirmation was not recorded."
+                ;;
+        esac
+    fi
 
     if path_exists "$test_accepted_file"; then
         is_owned_file_with_mode "$test_accepted_file" 600 \

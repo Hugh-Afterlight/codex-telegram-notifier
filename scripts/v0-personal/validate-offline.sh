@@ -897,6 +897,21 @@ if reduced != original:
     raise SystemExit("Removing the Claude Hook did not restore the original settings")
 PY
 
+# An installed Claude Code Hook must also block after-the-fact evidence.
+run_manage "$claude_home" install-hook claude > /dev/null
+if run_manage \
+    "$claude_home" \
+    confirm-test-visible \
+    --after-result-unknown \
+    --confirm-exact-test-message-visible \
+    > /dev/null 2>&1; then
+    echo "User-visible evidence was recorded while a Claude Hook was live." >&2
+    exit 1
+fi
+[ ! -e "$claude_home/Library/Application Support/Codex Telegram Notifier/v0-personal/install-state/test-user-confirmed-visible" ] \
+    || { echo "A refused confirmation still wrote a user-visible marker." >&2; exit 1; }
+run_manage "$claude_home" uninstall-hook claude > /dev/null
+
 printf '%s\n' '[]' > "$claude_settings"
 if run_manage "$claude_home" install-hook claude > /dev/null 2>&1; then
     echo "install-hook claude accepted a settings file that is not an object." >&2

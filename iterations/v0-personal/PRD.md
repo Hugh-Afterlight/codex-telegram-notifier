@@ -4,6 +4,8 @@
 
 `v0-personal` — 当前 Mac 的 Codex → Telegram 完成提醒
 
+> **这是 v0 迭代的历史记录，不是当前状态。** 它写于产品只支持 Codex、只面向单台 Mac 的阶段。此后新增了 Claude Code 支持、设备标识和多机安装，当前行为以 [README](../../README.md) 和 [documentation/](../../documentation/) 为准。这份文档保留原样，用于记录当初的范围决策。
+
 ## Goal
 
 当用户在当前 Mac 的 Codex 中发起一个普通根对话轮次，并且该轮出现受支持的根 `Stop` 时，通过用户自己的 Telegram Bot 尝试发送一条简短通知，让用户不用反复回到电脑查看。
