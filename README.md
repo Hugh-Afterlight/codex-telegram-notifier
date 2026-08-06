@@ -254,11 +254,26 @@ git pull
 - [权限](documentation/permissions.md)
 - [配置与秘密](documentation/variables.md)
 - [测试覆盖](documentation/tests.md)
+- [首次配置指南](documentation/first-time-setup.md)
 - [Hook 自动化](documentation/automation.md)
 - [产品简述](BRIEF.md)
 - [个人版 PRD](iterations/v0-personal/PRD.md)
 
 ### 别人想装的话
+
+**推荐做法：把仓库地址交给你自己的 AI 助手，让它读完再带你装。** 这个仓库是照着「AI 读得懂」来写的：
+
+1. 让它先跑一次环境自检，一条命令就能知道缺什么、以及每一项该怎么补：
+
+   ```sh
+   ./scripts/v0-personal/manage.sh doctor
+   ```
+
+   它是只读的，不会改任何东西，输出 `findings: 0` 就表示环境齐了。
+
+2. 建 Telegram bot、拿聊天目标 ID、存进 1Password，照 [首次配置指南](documentation/first-time-setup.md) 走，里面也列了常见报错和对应原因。
+
+3. 然后照下面的安装步骤逐条执行。
 
 本仓库是源码归档，不是发行版。它可以照着装，但请先看清楚这些**硬性前提**——缺任何一条都装不起来：
 
@@ -531,11 +546,26 @@ Both paths verify ownership, file type, mode, and recorded hashes before removal
 - [Permissions](documentation/permissions.md)
 - [Configuration and secrets](documentation/variables.md)
 - [Test coverage](documentation/tests.md)
+- [First-time setup](documentation/first-time-setup.md)
 - [Hook automation](documentation/automation.md)
 - [Product brief](BRIEF.md)
 - [Personal iteration PRD](iterations/v0-personal/PRD.md)
 
 ### If Someone Else Wants to Run It
+
+**The recommended path is to hand this repository to your own AI assistant and let it walk you through the install.** The repository is written to be legible to one:
+
+1. Have it run the environment report first. One command names everything missing and its remedy:
+
+   ```sh
+   ./scripts/v0-personal/manage.sh doctor
+   ```
+
+   It is read-only and changes nothing; `findings: 0` means the machine is ready.
+
+2. Creating the Telegram bot, finding the chat target and storing both in 1Password are covered in the [first-time setup guide](documentation/first-time-setup.md), together with the errors people actually hit and what each one means.
+
+3. Then follow the install steps below.
 
 This repository is a source archive, not a release. It can be followed, but these are **hard prerequisites** — miss any one and the install cannot complete:
 

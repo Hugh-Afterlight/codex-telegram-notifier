@@ -350,6 +350,25 @@ configure_and_test_fake_runtime() {
     run_manage "$test_home" install-hook codex
 }
 
+echo "Checking fake-HOME environment report…"
+doctor_home=$validation_root/doctor-home
+/bin/mkdir -p "$doctor_home"
+doctor_output=$(run_manage "$doctor_home" doctor 2>&1 || :)
+for expected_line in 'runtime: missing' 'credentials: unchecked' 'hook-codex: missing'; do
+    printf '%s\n' "$doctor_output" | /usr/bin/grep -Fx "$expected_line" > /dev/null \
+        || { echo "doctor did not report $expected_line on a bare HOME." >&2; exit 1; }
+done
+printf '%s\n' "$doctor_output" | /usr/bin/grep -F 'remedy: install it: manage.sh install-runtime' > /dev/null \
+    || { echo "doctor did not offer a remedy for a missing runtime." >&2; exit 1; }
+printf '%s\n' "$doctor_output" | /usr/bin/grep -E '^findings: [1-9]' > /dev/null \
+    || { echo "doctor did not count findings on a bare HOME." >&2; exit 1; }
+if run_manage "$doctor_home" doctor > /dev/null 2>&1; then
+    echo "doctor exited zero despite findings." >&2
+    exit 1
+fi
+[ ! -e "$doctor_home/Library" ] \
+    || { echo "doctor created state; it must stay read-only." >&2; exit 1; }
+
 echo "Checking fake-HOME plan and fail-closed preflights…"
 plan_home=$validation_root/plan-home
 /bin/mkdir -p "$plan_home"

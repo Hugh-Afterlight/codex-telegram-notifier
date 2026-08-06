@@ -229,6 +229,119 @@ plan() {
         "excluded: config.toml, plugins, marketplaces, caches, background services"
 }
 
+# Read-only environment report. It is written for someone following this
+# repository with an assistant: one command names every missing prerequisite
+# and the exact remedy, instead of discovering them one failed step at a time.
+doctor() {
+    [ "$#" -eq 0 ] || die "Usage: manage.sh doctor"
+    findings=0
+
+    note() {
+        printf '%s\n' "  remedy: $1"
+        findings=$((findings + 1))
+    }
+
+    if swift_version=$(command -v swift > /dev/null 2>&1 && swift --version 2>/dev/null | /usr/bin/head -1); then
+        printf '%s\n' "swift: ${swift_version:-present}"
+    else
+        printf '%s\n' "swift: missing"
+        note "install Xcode Command Line Tools: xcode-select --install"
+    fi
+
+    if /usr/bin/xcode-select -p > /dev/null 2>&1; then
+        printf '%s\n' "developer-tools: $(/usr/bin/xcode-select -p)"
+    else
+        printf '%s\n' "developer-tools: missing"
+        note "run: xcode-select --install"
+    fi
+
+    if [ -x /usr/bin/jq ]; then
+        printf '%s\n' "jq: /usr/bin/jq"
+    else
+        printf '%s\n' "jq: missing"
+        note "needed only for the Claude Code Hook; macOS 15+ ships it at /usr/bin/jq"
+    fi
+
+    op_command=$(command -v op 2> /dev/null || :)
+    if [ -n "$op_command" ] && [ -x "$op_command" ]; then
+        printf '%s\n' "1password-cli: $op_command"
+        op_accounts=$("$op_command" account list --format json 2> /dev/null | /usr/bin/jq -r 'length' 2> /dev/null || :)
+        case ${op_accounts:-unknown} in
+            unknown)
+                printf '%s\n' "1password-accounts: unknown"
+                note "sign in to the 1Password app or run: op signin"
+                ;;
+            0)
+                printf '%s\n' "1password-accounts: none"
+                note "add an account in the 1Password app, then retry"
+                ;;
+            1)
+                printf '%s\n' "1password-accounts: 1"
+                ;;
+            *)
+                # Only matters while importing credentials, so it is guidance
+                # rather than a missing prerequisite.
+                printf '%s\n' "1password-accounts: $op_accounts"
+                printf '%s\n' "  hint: several accounts are configured, so plain 'op read' is ambiguous; prefix configure with OP_ACCOUNT=<account>"
+                ;;
+        esac
+    else
+        printf '%s\n' "1password-cli: missing"
+        note "install it (https://developer.1password.com/docs/cli) — configure accepts op:// references only"
+    fi
+
+    case ${HOME:-} in
+        /*)
+            printf '%s\n' "home: ok"
+            ;;
+        *)
+            printf '%s\n' "home: unsafe"
+            note "HOME must be an absolute path"
+            ;;
+    esac
+
+    if path_exists "$support_root"; then
+        if (require_runtime) > /dev/null 2>&1; then
+            printf '%s\n' "runtime: installed"
+            credential_state=$(safe_helper_status check || :)
+            printf '%s\n' "credentials: $credential_state"
+            [ "$credential_state" = "configured" ] \
+                || note "import both values: manage.sh configure 'op://<vault>/<item>/<field>' 'op://<vault>/<item>/<field>'"
+            device_label=$(read_device_label || :)
+            printf '%s\n' "device: ${device_label:-unset}"
+            [ -n "$device_label" ] \
+                || printf '%s\n' "  hint: with several Macs, name this one: manage.sh set-device 'MacBook'"
+        else
+            printf '%s\n' "runtime: modified-or-unowned"
+            note "rebuild it in place: manage.sh upgrade-runtime"
+        fi
+    else
+        printf '%s\n' "runtime: missing" "credentials: unchecked" "device: unchecked"
+        note "install it: manage.sh install-runtime"
+    fi
+
+    if path_exists "$codex_hook_file"; then
+        printf '%s\n' "hook-codex: present"
+    else
+        printf '%s\n' "hook-codex: missing"
+        printf '%s\n' "  hint: only if you use Codex: manage.sh install-hook codex"
+    fi
+
+    if [ ! -x /usr/bin/jq ]; then
+        printf '%s\n' "hook-claude: unchecked-no-jq"
+    elif [ -f "$claude_hook_file" ] && [ ! -L "$claude_hook_file" ] \
+        && [ "$(claude_hook_occurrences || :)" != "0" ] \
+        && [ -n "$(claude_hook_occurrences || :)" ]; then
+        printf '%s\n' "hook-claude: present"
+    else
+        printf '%s\n' "hook-claude: missing"
+        printf '%s\n' "  hint: only if you use Claude Code: manage.sh install-hook claude"
+    fi
+
+    printf '%s\n' "findings: $findings"
+    [ "$findings" -eq 0 ]
+}
+
 build_release_helper() {
     (
         cd "$repo_root"
@@ -1165,6 +1278,9 @@ case $command_name in
     upgrade-runtime)
         upgrade_runtime "$@"
         ;;
+    doctor)
+        doctor "$@"
+        ;;
     configure)
         configure "$@"
         ;;
@@ -1217,6 +1333,6 @@ case $command_name in
         uninstall "$@"
         ;;
     *)
-        die "Usage: manage.sh plan|install-runtime|upgrade-runtime|configure|set-device <label>|clear-device|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
+        die "Usage: manage.sh doctor|plan|install-runtime|upgrade-runtime|configure|set-device <label>|clear-device|test|confirm-test-visible|install-hook <host>|uninstall-hook claude|check|uninstall"
         ;;
 esac
