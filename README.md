@@ -258,6 +258,31 @@ git pull
 - [Hook 自动化](documentation/automation.md)
 - [产品简述](BRIEF.md)
 - [个人版 PRD](iterations/v0-personal/PRD.md)
+- [Antigravity 双 Mac 交接要求](ANTIGRAVITY-HANDOFF.md)
+
+### Antigravity.app 个人版补充（Mac mini 已验证）
+
+本仓库现同时包含独立的 **`Antigravity.app`（2.0 桌面端）** 本轮结束通知器（[AntigravityNotifier.swift](Sources/TaskMonitorCore/Personal/AntigravityNotifier.swift)、[AntigravityNotifierHelper](Sources/AntigravityNotifierHelper/main.swift)、[scripts/v0-antigravity/manage.sh](scripts/v0-antigravity/manage.sh)），与 Codex / Claude Code 个人版完全隔离：
+
+- **通知文案**：`Antigravity 本轮已结束` + 安全项目名或 `无本地项目` + `设备：{Mac mini 或 MacBook}` + 本地时间。
+- **已验证环境（Mac mini）**：macOS `27.2`（`26B123`）、Apple Silicon（`arm64`）、`Antigravity.app 2.32.1`、Swift `6.4.2`（`Antigravity IDE 2.5.5` 与 `agy 1.5.9` 未实测支持）。
+- **独立隔离**：独立运行时目录 `~/Library/Application Support/Antigravity Telegram Notifier/`、独立 Keychain service `com.hugh.antigravity-telegram-notifier.v0-personal`、以及 `~/.gemini/config/hooks.json` 下的 `"antigravity-telegram-notifier"` 键（支持新建或安全合并并保留已有 Hook）。
+- **事件语义与边界**：
+  - 仅在 `NO_TOOL_CALL`、`fullyIdle == true`、`continuationActive == false` 且本地状态识别为非子代理根会话时尝试发送一次；`fullyIdle == false`、报错、取消或达到步数上限不误报。
+  - 因为实测 `Stop.executionNum` 每轮重置为 `0` 且无官方 `isSubagent` 字段，Hook 同时挂载了不发 Telegram 的 `SessionStart` 与 `PreInvocation`，用每轮起始 `initialNumSteps` 区分连续多轮，并用首次 `PreInvocation(invocationNum == 0)` 时 `initialNumSteps == 0` 的实测特征抑制子代理（安装前已打开的老会话不触发新 Hook）。
+- **离线验证与安装命令**：
+
+  ```sh
+  ./scripts/v0-antigravity/validate-offline.sh
+  ./scripts/v0-antigravity/manage.sh plan --device "MacBook"
+  ./scripts/v0-antigravity/manage.sh install-runtime --device "MacBook"
+  ./scripts/v0-antigravity/manage.sh configure 'op://<vault>/<item>/<bot-token-field>' 'op://<vault>/<item>/<chat-target-field>'
+  ./scripts/v0-antigravity/manage.sh test
+  ./scripts/v0-antigravity/manage.sh install-hook
+  ./scripts/v0-antigravity/manage.sh check
+  ```
+
+- **卸载**：`./scripts/v0-antigravity/manage.sh uninstall`（仅移除自身 Hook 条目与运行时），`--purge --confirm-purge` 一并清除 Antigravity Keychain 项与匿名状态。
 
 ### 别人想装的话
 
@@ -550,6 +575,31 @@ Both paths verify ownership, file type, mode, and recorded hashes before removal
 - [Hook automation](documentation/automation.md)
 - [Product brief](BRIEF.md)
 - [Personal iteration PRD](iterations/v0-personal/PRD.md)
+- [Antigravity dual-Mac handoff](ANTIGRAVITY-HANDOFF.md)
+
+### Antigravity.app Personal Notifier (Verified on Mac mini)
+
+This repository also includes a separate **`Antigravity.app` (2.0 desktop)** end-of-turn notifier ([AntigravityNotifier.swift](Sources/TaskMonitorCore/Personal/AntigravityNotifier.swift), [AntigravityNotifierHelper](Sources/AntigravityNotifierHelper/main.swift), [scripts/v0-antigravity/manage.sh](scripts/v0-antigravity/manage.sh)), fully isolated from the Codex and Claude Code notifier:
+
+- **Message format**: `Antigravity 本轮已结束` + safe project name or `无本地项目` + `设备：{Mac mini or MacBook}` + local time.
+- **Verified environment (Mac mini)**: macOS `27.2` (`26B123`), Apple Silicon (`arm64`), `Antigravity.app 2.32.1`, Swift `6.4.2` (`Antigravity IDE 2.5.5` and `agy 1.5.9` are unverified).
+- **Isolation**: separate runtime `~/Library/Application Support/Antigravity Telegram Notifier/`, separate Keychain service `com.hugh.antigravity-telegram-notifier.v0-personal`, and `"antigravity-telegram-notifier"` inside `~/.gemini/config/hooks.json` (safely merges and preserves existing hooks).
+- **Event semantics & boundaries**:
+  - Notifies only when `terminationReason == "NO_TOOL_CALL"`, `fullyIdle == true`, `continuationActive == false`, and local state identifies a non-subagent root conversation (`fullyIdle == false`, errors, cancellations, and step limits are ignored).
+  - Because `Stop.executionNum` resets to `0` each turn and Antigravity exposes no explicit `isSubagent` field, auxiliary non-notifying `SessionStart` and `PreInvocation` hooks track per-round `initialNumSteps` and suppress subagents observed to start at `initialNumSteps == 0` on `invocationNum == 0` (already-open conversations before installation do not pick up the new hook).
+- **Offline validation & setup**:
+
+  ```sh
+  ./scripts/v0-antigravity/validate-offline.sh
+  ./scripts/v0-antigravity/manage.sh plan --device "MacBook"
+  ./scripts/v0-antigravity/manage.sh install-runtime --device "MacBook"
+  ./scripts/v0-antigravity/manage.sh configure 'op://<vault>/<item>/<bot-token-field>' 'op://<vault>/<item>/<chat-target-field>'
+  ./scripts/v0-antigravity/manage.sh test
+  ./scripts/v0-antigravity/manage.sh install-hook
+  ./scripts/v0-antigravity/manage.sh check
+  ```
+
+- **Uninstall**: `./scripts/v0-antigravity/manage.sh uninstall` removes only its own Hook key and runtime; `--purge --confirm-purge` also deletes the Antigravity Keychain items and anonymous state.
 
 ### If Someone Else Wants to Run It
 

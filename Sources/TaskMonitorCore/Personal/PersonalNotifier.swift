@@ -4,6 +4,7 @@ import Foundation
 public enum PersonalNotificationSource: String, Sendable {
     case codex
     case claudeCode
+    case antigravity
 
     var displayName: String {
         switch self {
@@ -11,6 +12,8 @@ public enum PersonalNotificationSource: String, Sendable {
             return "Codex"
         case .claudeCode:
             return "Claude Code"
+        case .antigravity:
+            return "Antigravity"
         }
     }
 
@@ -23,6 +26,8 @@ public enum PersonalNotificationSource: String, Sendable {
             return "codex-personal-round-v1"
         case .claudeCode:
             return "claude-code-personal-round-v1"
+        case .antigravity:
+            return "antigravity-personal-round-v1"
         }
     }
 }
@@ -122,7 +127,7 @@ public struct PersonalNotifier: Sendable {
         return nil
     }
 
-    private static func isValidIdentity(_ value: String) -> Bool {
+    static func isValidIdentity(_ value: String) -> Bool {
         guard !value.isEmpty,
               value.utf8.count <= maximumIdentityBytes,
               value == value.trimmingCharacters(in: .whitespacesAndNewlines) else {
@@ -133,7 +138,7 @@ public struct PersonalNotifier: Sendable {
         return !value.unicodeScalars.contains { disallowed.contains($0) }
     }
 
-    private static func safeProjectName(from cwd: String?) -> String {
+    static func safeProjectName(from cwd: String?) -> String {
         guard let cwd,
               let component = cwd.split(separator: "/", omittingEmptySubsequences: true).last else {
             return fallbackProjectName
@@ -180,9 +185,14 @@ public struct PersonalNotifier: Sendable {
         sessionID: String,
         roundID: String
     ) -> String {
-        var material = Data(source.attemptDomain.utf8)
-        appendLengthSeparated(sessionID, to: &material)
-        appendLengthSeparated(roundID, to: &material)
+        sha256Hex(domain: source.attemptDomain, components: [sessionID, roundID])
+    }
+
+    static func sha256Hex(domain: String, components: [String]) -> String {
+        var material = Data(domain.utf8)
+        for component in components {
+            appendLengthSeparated(component, to: &material)
+        }
 
         return SHA256.hash(data: material)
             .map { String(format: "%02x", $0) }
@@ -198,7 +208,7 @@ public struct PersonalNotifier: Sendable {
         data.append(bytes)
     }
 
-    private static func timestamp(_ date: Date, timeZone: TimeZone) -> String {
+    static func timestamp(_ date: Date, timeZone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")

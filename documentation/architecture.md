@@ -127,3 +127,12 @@ Each host Hook is automatic after explicit local installation, so both are docum
 - [README](../README.md)
 - [Product brief](../BRIEF.md)
 - [Personal iteration PRD](../iterations/v0-personal/PRD.md)
+
+## Antigravity.app Companion Architecture
+
+The repository also includes an isolated companion path for `Antigravity.app` (`2.32.1`):
+
+- `scripts/v0-antigravity/manage.sh` and `run-antigravity-notifier.sh` manage `~/Library/Application Support/Antigravity Telegram Notifier/` and the `"antigravity-telegram-notifier"` entry in `~/.gemini/config/hooks.json` (safely merging with existing keys and keeping a backup).
+- `AntigravityNotifierHelper` (`Sources/AntigravityNotifierHelper/main.swift`) uses `AntigravityNotifier` and `AntigravityConversationStateStore` (`0700`/`0600` anonymous `conv-<sha256>.json` files storing only `role`, `sawSessionStart`, and `turnStartSteps`).
+- Auxiliary non-notifying `SessionStart` and `PreInvocation` hooks record per-round `initialNumSteps` and suppress subagents (`initialNumSteps == 0` on `invocationNum == 0`), while `Stop` notifies only on `terminationReason == "NO_TOOL_CALL"`, `fullyIdle == true`, and `continuationActive == false`.
+- Credentials use separate Keychain service `com.hugh.antigravity-telegram-notifier.v0-personal` via `PersonalKeychainStore(service:)` and reuse `PersonalAttemptLedger` and `PersonalTelegramClient`.

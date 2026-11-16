@@ -4,9 +4,10 @@
 
 ```sh
 ./scripts/v0-personal/validate-offline.sh
+./scripts/v0-antigravity/validate-offline.sh
 ```
 
-The repository contains 28 Swift tests in 3 suites. The validation script also runs shell and fake-HOME integration checks. It uses test doubles and temporary directories; it must not access real Telegram, real Keychain items, the real Codex Hook, or the real `~/.claude/settings.json`.
+The repository contains 38 Swift tests in 4 suites (28 Codex and Claude Code tests in 3 suites plus 10 Antigravity tests in 1 suite). Both validation scripts also run shell and fake-HOME integration checks using test doubles and temporary directories; they never access real Telegram, real Keychain items, the real Codex Hook, `~/.claude/settings.json`, or `~/.gemini/config/hooks.json`.
 
 There is no CI workflow in this source archive. These checks are the required local release gate, but they do not currently gate merges to `main` automatically.
 

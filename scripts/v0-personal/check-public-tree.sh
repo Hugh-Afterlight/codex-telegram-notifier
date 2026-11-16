@@ -146,6 +146,9 @@ private_user_path = re.compile(r"/Users/([A-Za-z0-9._-]+)(?:/|$)")
 forbidden_codex_fields = re.compile(
     r"transcript_path|last_assistant_message|tool_input|tool_response"
 )
+forbidden_antigravity_fields = re.compile(
+    r"lastUserInput|transcriptPath|artifactDirectoryPath"
+)
 
 errors = []
 scanned = 0
@@ -231,12 +234,17 @@ for raw_path in file_list:
             "scripts/v0-personal/manage.sh",
             "scripts/v0-personal/run-personal-notifier.sh",
             "scripts/v0-personal/upgrade-here.sh",
+            "scripts/v0-antigravity/manage.sh",
+            "scripts/v0-antigravity/run-antigravity-notifier.sh",
         }
     )
     if is_production_path:
         for match in forbidden_codex_fields.finditer(text):
             line_number = text.count("\n", 0, match.start()) + 1
             report(path, "production path names a forbidden Codex content field", line_number)
+        for match in forbidden_antigravity_fields.finditer(text):
+            line_number = text.count("\n", 0, match.start()) + 1
+            report(path, "production path names a forbidden Antigravity content field", line_number)
 
 if scanned == 0:
     errors.append("No intended public files were found.")

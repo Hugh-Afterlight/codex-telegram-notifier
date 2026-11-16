@@ -13,6 +13,10 @@ let package = Package(
             name: "codex-personal-notifier-helper",
             targets: ["PersonalNotifierHelper"]
         ),
+        .executable(
+            name: "antigravity-personal-notifier-helper",
+            targets: ["AntigravityNotifierHelper"]
+        ),
     ],
     targets: [
         .target(
@@ -23,6 +27,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "PersonalNotifierHelper",
+            dependencies: ["TaskMonitorCore"]
+        ),
+        .executableTarget(
+            name: "AntigravityNotifierHelper",
             dependencies: ["TaskMonitorCore"]
         ),
         .testTarget(

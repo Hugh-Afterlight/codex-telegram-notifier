@@ -117,3 +117,7 @@ No provider response body or internal result is returned to the host.
 | Scope change | New event types, message content, retry policy, or provider require a reviewed product and test update |
 
 The automation deliberately favors non-interference with the host over guaranteed notification delivery.
+
+## Antigravity.app Companion Automation
+
+`scripts/v0-antigravity/manage.sh` configures `"antigravity-telegram-notifier"` in `~/.gemini/config/hooks.json` with `SessionStart`, `PreInvocation`, and `Stop` (`timeout: 3`, neutral `{}` output). `SessionStart` and `PreInvocation` write only anonymous state (`role`, `sawSessionStart`, `turnStartSteps`) and never send Telegram messages. `Stop` ignores `lastUserInput`, `transcriptPath`, `artifactDirectoryPath`, and `error`, and suppresses `fullyIdle != true`, `continuationActive != false`, non-`NO_TOOL_CALL` reasons, and subagents.

@@ -36,13 +36,19 @@ public struct PersonalKeychainStore: PersonalCredentialSource, Sendable {
     public static let service = "com.hugh.codex-telegram-notifier.v0-personal"
     public static let maximumCredentialBytes = 512
 
+    public let service: String
     private let backend: any PersonalKeychainBackend
 
-    public init() {
+    public init(service: String = PersonalKeychainStore.service) {
+        self.service = service
         backend = SystemPersonalKeychainBackend()
     }
 
-    init(backend: any PersonalKeychainBackend) {
+    init(
+        service: String = PersonalKeychainStore.service,
+        backend: any PersonalKeychainBackend
+    ) {
+        self.service = service
         self.backend = backend
     }
 
@@ -70,7 +76,7 @@ public struct PersonalKeychainStore: PersonalCredentialSource, Sendable {
 
         let result = backend.store(
             data: Data(value.utf8),
-            service: Self.service,
+            service: service,
             account: kind.account
         )
         return result == .stored ? .stored : .unavailable
@@ -103,19 +109,18 @@ public struct PersonalKeychainStore: PersonalCredentialSource, Sendable {
 
         for kind in PersonalCredentialKind.allCases {
             if backend.delete(
-                service: Self.service,
+                service: service,
                 account: kind.account
             ) == .unavailable {
                 unavailable = true
             }
         }
-
         return unavailable ? .unavailable : .deleted
     }
 
     private func read(_ kind: PersonalCredentialKind) -> PersonalKeychainReadResult {
         switch backend.read(
-            service: Self.service,
+            service: service,
             account: kind.account,
             failIfAuthenticationRequired: true
         ) {

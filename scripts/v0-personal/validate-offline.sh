@@ -43,10 +43,11 @@ if /usr/bin/xcrun --find xctest > /dev/null 2>&1; then
 else
     clt_frameworks=/Library/Developer/CommandLineTools/Library/Developer/Frameworks
     clt_libraries=/Library/Developer/CommandLineTools/Library/Developer/usr/lib
+    clt_testing_plugins=/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
     [ -d "$clt_frameworks/Testing.framework" ] \
         || { echo "Swift Testing is unavailable in the active developer tools." >&2; exit 1; }
 
-    if swift test \
+    set -- \
         --enable-swift-testing \
         --disable-xctest \
         -Xswiftc -F \
@@ -58,7 +59,12 @@ else
         -Xlinker -rpath \
         -Xlinker "$clt_frameworks" \
         -Xlinker -rpath \
-        -Xlinker "$clt_libraries" \
+        -Xlinker "$clt_libraries"
+    if [ -d "$clt_testing_plugins" ]; then
+        set -- "$@" -Xswiftc -plugin-path -Xswiftc "$clt_testing_plugins"
+    fi
+
+    if swift test "$@" \
         > "$swift_test_log" 2>&1
     then
         :
@@ -77,9 +83,9 @@ do
         || { echo "An expected personal test suite did not run." >&2; exit 1; }
 done
 /usr/bin/grep -F \
-    'Test run with 28 tests in 3 suites passed' \
+    'Test run with 38 tests in 4 suites passed' \
     "$swift_test_log" > /dev/null \
-    || { echo "The runtime test summary was not exactly 28 tests / 3 suites passed." >&2; exit 1; }
+    || { echo "The runtime test summary was not exactly 38 tests / 4 suites passed." >&2; exit 1; }
 if /usr/bin/grep -Eiq 'Test .* (skipped|disabled)' "$swift_test_log"; then
     echo "A personal test was skipped or disabled." >&2
     exit 1
